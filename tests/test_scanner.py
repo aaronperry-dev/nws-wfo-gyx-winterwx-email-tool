@@ -136,6 +136,41 @@ class EmailTests(unittest.TestCase):
         self.assertEqual(subject, "Snow Squall Warning issued for Fryeburg, plus 1 more change")
 
 
+class ColorTests(unittest.TestCase):
+    # Values from https://www.weather.gov/help-map, 2026-12-14.
+    HELP_MAP = {
+        "Blizzard Warning": "#FF4500", "Snow Squall Warning": "#C71585", "Ice Storm Warning": "#8B008B",
+        "Winter Storm Warning": "#FF69B4", "Lake Effect Snow Warning": "#008B8B",
+        "Extreme Cold Warning": "#0000FF", "Winter Weather Advisory": "#7B68EE",
+        "Cold Weather Advisory": "#AFEEEE", "Winter Storm Watch": "#4682B4", "Extreme Cold Watch": "#5F9EA0",
+    }
+
+    def test_colors_match_nws_help_map(self):
+        for event, hex_color in self.HELP_MAP.items():
+            self.assertEqual(scanner.NWS_HAZARD_COLORS[event][1], hex_color, event)
+
+    def test_every_watched_event_has_a_color(self):
+        self.assertEqual(scanner.WINTER_EVENTS - set(scanner.NWS_HAZARD_COLORS), set())
+
+    def test_text_is_readable_on_every_color(self):
+        for event, (_, hex_color, _) in scanner.NWS_HAZARD_COLORS.items():
+            fg = scanner.text_color_for(hex_color)
+            lb, lf = scanner._luminance(hex_color), scanner._luminance(fg)
+            ratio = (max(lb, lf) + 0.05) / (min(lb, lf) + 0.05)
+            self.assertGreaterEqual(ratio, 4.5, event)
+
+    def test_band_uses_bgcolor_attribute_and_font_color(self):
+        _, _, body = scanner.build_email([cap("sample_winter_storm_warning.xml")])
+        self.assertIn('bgcolor="#FF69B4"', body)
+        self.assertIn('<font color="#000000"', body)
+
+    def test_cancel_uses_neutral_band_with_product_swatch(self):
+        a = scanner.normalize_api(as_gyx(live()["caribou_wwa_cancel"]), "t")
+        _, _, body = scanner.build_email([a])
+        self.assertIn('bgcolor="#9E9E9E"', body)
+        self.assertIn('bgcolor="#7B68EE"', body)
+
+
 class RunTests(unittest.TestCase):
     """Whole run with the network and Gmail mocked out."""
 

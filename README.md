@@ -16,7 +16,28 @@ Emails you when NWS Gray (GYX) issues, updates, extends, upgrades, cancels or ex
 
 ## What the email looks like
 
-One email per run, with every new message in it. The subject leads with the most important change, for example `Winter Storm Warning issued for Fryeburg`. Each alert gets a band in its NWS hazard color, the headline, issued, begins, ends and message-expires times in Eastern time, the description (with WHAT, WHERE, WHEN and IMPACTS as labeled lines), the instructions, and links to weather.gov and the raw alert. Cancelled, upgraded and expiring messages get a grey band. See `examples/sample_email.html` and `examples/sample_email.txt`.
+One email per run, with every new message in it. The subject leads with the most important change, for example `Winter Storm Warning issued for Fryeburg`. Each alert gets the headline, issued, begins, ends and message-expires times in Eastern time, the description (with WHAT, WHERE, WHEN and IMPACTS as labeled lines), the instructions, and links to weather.gov and the raw alert.
+
+### Colors
+
+Each alert's header band uses its official NWS hazard color from https://www.weather.gov/help-map, set with both a `bgcolor` attribute and inline style so the Gmail Android app keeps it. Text on the band is black or white, whichever reads better on that color. Cancelled, upgraded and expiring messages get a neutral gray band with a thin strip of the product's own color under it. When several changes arrive together they're ordered by action, then by NWS display priority.
+
+| Product | NWS color | Hex |
+| --- | --- | --- |
+| Blizzard Warning | Orangered | #FF4500 |
+| Snow Squall Warning | Mediumvioletred | #C71585 |
+| Ice Storm Warning | Darkmagenta | #8B008B |
+| Winter Storm Warning | Hotpink | #FF69B4 |
+| Lake Effect Snow Warning | Darkcyan | #008B8B |
+| Extreme Cold Warning | Blue | #0000FF |
+| Winter Weather Advisory | Mediumslateblue | #7B68EE |
+| Cold Weather Advisory | Paleturquoise | #AFEEEE |
+| Winter Storm Watch | Steelblue | #4682B4 |
+| Extreme Cold Watch | CadetBlue | #5F9EA0 |
+
+Retired products (Wind Chill, Freezing Rain Advisory, Blizzard Watch, Lake Effect Snow Watch and Advisory) keep their last official NWS colors. All colors live in one table, `NWS_HAZARD_COLORS`, in `scanner.py`.
+
+Examples: `examples/sample_email.html`, `examples/sample_cancel_email.html` and `examples/color_preview.html` (every product's band).
 
 The first time it runs it records what is already out and only emails alerts that are still in effect, so you won't get a pile of old messages.
 

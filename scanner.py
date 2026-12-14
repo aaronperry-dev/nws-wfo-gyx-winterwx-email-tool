@@ -76,18 +76,32 @@ WINTER_EVENTS = {
 POLYGON_PHEN = {"SQ"}
 POLYGON_EVENTS = {"Snow Squall Warning"}
 
-# NWS hazard map colors.
-HAZARD_COLORS = {
-    "Winter Storm Warning": "#FF69B4", "Winter Storm Watch": "#4682B4",
-    "Winter Weather Advisory": "#7B68EE", "Blizzard Warning": "#FF4500",
-    "Blizzard Watch": "#ADFF2F", "Ice Storm Warning": "#8B008B",
-    "Freezing Rain Advisory": "#DA70D6", "Extreme Cold Warning": "#0000FF",
-    "Extreme Cold Watch": "#5F9EA0", "Cold Weather Advisory": "#AFEEEE",
-    "Wind Chill Warning": "#B0C4DE", "Wind Chill Watch": "#5F9EA0",
-    "Wind Chill Advisory": "#AFEEEE", "Snow Squall Warning": "#C71585",
-    "Lake Effect Snow Warning": "#008B8B", "Lake Effect Snow Watch": "#87CEFA",
-    "Lake Effect Snow Advisory": "#48D1CC",
+# NWS hazard map colors, from https://www.weather.gov/help-map (checked 2026-12-14):
+# event -> (color name, hex, NWS display priority). Lower priority numbers draw on top.
+# Retired products are no longer on that page; they keep their last official NWS color,
+# and their priority numbers here only place them next to their replacements.
+NWS_HAZARD_COLORS = {
+    "Blizzard Warning":          ("Orangered",       "#FF4500", 22),
+    "Snow Squall Warning":       ("Mediumvioletred", "#C71585", 23),
+    "Ice Storm Warning":         ("Darkmagenta",     "#8B008B", 24),
+    "Winter Storm Warning":      ("Hotpink",         "#FF69B4", 26),
+    "Lake Effect Snow Warning":  ("Darkcyan",        "#008B8B", 27),
+    "Extreme Cold Warning":      ("Blue",            "#0000FF", 50),
+    "Winter Weather Advisory":   ("Mediumslateblue", "#7B68EE", 60),
+    "Cold Weather Advisory":     ("Paleturquoise",   "#AFEEEE", 62),
+    "Winter Storm Watch":        ("Steelblue",       "#4682B4", 82),
+    "Extreme Cold Watch":        ("CadetBlue",       "#5F9EA0", 94),
+    # Retired products
+    "Wind Chill Warning":        ("Lightsteelblue",  "#B0C4DE", 51),
+    "Freezing Rain Advisory":    ("Orchid",          "#DA70D6", 61),
+    "Lake Effect Snow Advisory": ("Mediumturquoise", "#48D1CC", 61),
+    "Wind Chill Advisory":       ("Paleturquoise",   "#AFEEEE", 63),
+    "Blizzard Watch":            ("Greenyellow",     "#ADFF2F", 81),
+    "Lake Effect Snow Watch":    ("Lightskyblue",    "#87CEFA", 83),
+    "Wind Chill Watch":          ("CadetBlue",       "#5F9EA0", 95),
 }
+NEUTRAL_COLOR = ("Gray", "#9E9E9E", 999)   # cancelled, upgraded and expiring messages
+UNKNOWN_COLOR = ("Gray", "#757575", 998)   # a winter product missing from the table
 
 ACTION_WORDS = {
     "NEW": "issued", "CON": "updated", "EXT": "extended", "EXA": "expanded",
@@ -96,8 +110,6 @@ ACTION_WORDS = {
 }
 # Ranking used to pick the email subject when several changes arrive together.
 ACTION_RANK = {"NEW": 0, "UPG": 1, "EXA": 2, "EXB": 2, "EXT": 3, "COR": 4, "CON": 5, "CAN": 6, "EXP": 7, "ROU": 8}
-SIG_RANK = {"W": 0, "A": 1, "Y": 2}
-PHEN_RANK = {"SQ": 0, "BZ": 1, "IS": 2, "WS": 3, "EC": 4, "WC": 5, "LE": 6, "WW": 7, "ZR": 8, "CW": 9}
 
 VTEC_RE = re.compile(
     r"/(?P<cls>[OTEX])\.(?P<act>[A-Z]{3})\.(?P<office>[A-Z]{4})\.(?P<phen>[A-Z]{2})\.(?P<sig>[A-Z])\."
@@ -396,9 +408,22 @@ def hazard_link(alert: dict) -> str:
     return f"https://forecast.weather.gov/showsigwx.php?{q}"
 
 
+def _luminance(hex_color: str) -> float:
+    def chan(c: int) -> float:
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
 def text_color_for(bg: str) -> str:
-    r, g, b = (int(bg[i:i + 2], 16) for i in (1, 3, 5))
-    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#FFFFFF"
+    """Black or white, whichever has the higher WCAG contrast on this background."""
+    lum = _luminance(bg)
+    return "#000000" if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05) else "#FFFFFF"
+
+
+def hazard_color(alert: dict) -> tuple[str, str, int]:
+    return NWS_HAZARD_COLORS.get(alert.get("event"), UNKNOWN_COLOR)
 
 
 def timing_rows(alert: dict) -> list[tuple[str, str]]:
@@ -414,7 +439,8 @@ def timing_rows(alert: dict) -> list[tuple[str, str]]:
 def alert_section_html(alert: dict) -> str:
     action = primary_action(alert)
     ended = action in {"CAN", "EXP", "UPG"}
-    bg = "#9E9E9E" if ended else HAZARD_COLORS.get(alert.get("event"), "#4682B4")
+    name, color, _ = hazard_color(alert)
+    bg = NEUTRAL_COLOR[1] if ended else color
     fg = text_color_for(bg)
     title = html.escape(event_title(alert))
     headline = html.escape(sentence_case(alert.get("nws_headline")) or alert.get("headline", ""))
@@ -429,6 +455,8 @@ def alert_section_html(alert: dict) -> str:
         f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 18px 0;border:1px solid #DDDDDD\">",
         f"<tr><td bgcolor=\"{bg}\" style=\"background-color:{bg};padding:12px 14px\">"
         f"<font color=\"{fg}\" style=\"color:{fg};font-size:19px;font-weight:bold\">{title}</font></td></tr>",
+        f"<tr><td bgcolor=\"{color}\" height=\"6\" style=\"background-color:{color};height:6px;line-height:6px;font-size:0\">&nbsp;</td></tr>"
+        if ended else "",
         f"<tr><td style=\"padding:12px 14px;font-size:15px;line-height:1.45;color:#111111\">",
         f"<p style=\"margin:0 0 10px 0;font-weight:bold\">{headline}</p>" if headline else "",
         f"<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 12px 0;font-size:15px\">{rows}</table>",
@@ -460,9 +488,7 @@ def alert_section_text(alert: dict) -> str:
 
 def sort_key(alert: dict):
     action = primary_action(alert)
-    sig = next((v["sig"] for v in vtecs(alert)), "Y")
-    phen = next((v["phen"] for v in vtecs(alert)), "")
-    return (ACTION_RANK.get(action, 9), SIG_RANK.get(sig, 3), PHEN_RANK.get(phen, 10), alert.get("sent") or "")
+    return (ACTION_RANK.get(action, 9), hazard_color(alert)[2], alert.get("sent") or "")
 
 
 def build_email(alerts: list[dict], test: bool = False) -> tuple[str, str, str]:
