@@ -61,6 +61,7 @@ _basemap = None
 _towns = None
 _terrain = None
 _roads = None
+LAST_ERROR = ""             # why the last map was left off, for the log and the test email
 LAST_LABELS: list = []        # boxes of the labels drawn on the last map, for tests
 LAST_TIMES: list = []         # time rows drawn on the last map, for tests
 LAST_CREDIT: list = []        # credit lines on the last map, for tests
@@ -380,14 +381,18 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
                      place: str, user_agent: str, allow_network: bool = True,
                      times: list[tuple[str, str]] | None = None) -> bytes | None:
     """PNG bytes of the alert area map, or None when there's nothing to draw or drawing fails."""
+    global LAST_ERROR
+    LAST_ERROR = ""
     try:
         from PIL import Image, ImageDraw
     except ImportError:
+        LAST_ERROR = "Pillow isn't installed"
         return None
     try:
         rings, kind = alert_shapes(alert, user_agent, allow_network)
         rings = [r for r in rings if len(r) >= 3]
         if not rings:
+            LAST_ERROR = "no outline was found for the alert's zones"
             return None
         base = _load_basemap()
         west, east, south, north = _extent(rings, point)
@@ -579,5 +584,6 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
         buf = BytesIO()
         out.save(buf, format="PNG", optimize=True)
         return buf.getvalue()
-    except Exception:
+    except Exception as exc:
+        LAST_ERROR = f"{type(exc).__name__}: {exc}"
         return None

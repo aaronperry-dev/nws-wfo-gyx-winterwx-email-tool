@@ -65,16 +65,36 @@ class FilterTests(unittest.TestCase):
         a = scanner.normalize_api(live()["gyx_wind_advisory"], "t")
         self.assertFalse(scanner.wanted(a))
 
-    def test_gyx_winter_other_zone_rejected(self):
-        a = scanner.normalize_api(as_gyx(live()["winter_storm_warning_other_office"], zones=("MEZ018", "MEZ019")), "t")
+    def test_gyx_winter_outside_the_area_rejected(self):
+        # Kennebec, Lincoln and northern Coos are outside the watched area
+        a = scanner.normalize_api(as_gyx(live()["winter_storm_warning_other_office"], zones=("MEZ021", "MEZ026", "NHZ001")), "t")
         self.assertFalse(scanner.wanted(a))
+
+    def test_gyx_winter_elsewhere_in_the_area_matches(self):
+        for zones in (("MEZ018", "MEZ023"), ("NHZ008",), ("MEZ007",), ("NHZ014",)):
+            a = scanner.normalize_api(as_gyx(live()["winter_storm_warning_other_office"], zones=zones), "t")
+            self.assertTrue(scanner.wanted(a), zones)
+            self.assertFalse(scanner.covers_home(a), zones)
+
+    def test_default_area(self):
+        self.assertIn("MEZ012", scanner.ZONES)
+        self.assertIn("NHZ012", scanner.ZONES)
+        self.assertNotIn("NHZ001", scanner.ZONES)
+        self.assertNotIn("NHZ002", scanner.ZONES)
+        self.assertIn("NH", scanner.STATE_AREA)
 
     def test_gyx_high_wind_cap_rejected(self):
         self.assertFalse(scanner.wanted(cap("gyx_high_wind_warning_cap.xml")))
 
     def test_snow_squall_polygon(self):
         self.assertTrue(scanner.wanted(cap("sample_snow_squall_fryeburg.xml")))
-        self.assertFalse(scanner.wanted(cap("sample_snow_squall_elsewhere.xml")))
+        self.assertTrue(scanner.covers_home(cap("sample_snow_squall_fryeburg.xml")))
+        # a squall elsewhere in Oxford County is in the watched area, but not over Fryeburg
+        away = cap("sample_snow_squall_elsewhere.xml")
+        self.assertTrue(scanner.wanted(away))
+        self.assertFalse(scanner.covers_home(away))
+        away["ugc"] = ["MEC011"]   # Kennebec County, outside the watched area
+        self.assertFalse(scanner.wanted(away))
 
     def test_cancel_relabelled_matches(self):
         a = scanner.normalize_api(as_gyx(live()["caribou_wwa_cancel"]), "t")
@@ -128,6 +148,24 @@ class EmailTests(unittest.TestCase):
         self.assertIn("What: Heavy snow.", text)
         self.assertIn("#FF69B4", body)
         self.assertNotIn(" / ", text)
+        self.assertIn("Fryeburg is in this alert.", text)
+
+    def test_subject_names_the_areas_when_fryeburg_is_left_out(self):
+        a = scanner.normalize_api(as_gyx(live()["winter_storm_warning_other_office"], zones=("MEZ023", "MEZ024", "NHZ014")), "t")
+        subject, text, _ = scanner.build_email([a])
+        self.assertTrue(subject.endswith("for Coastal York, Coastal Cumberland and 1 more"), subject)
+        self.assertIn("Fryeburg is not in this alert. It covers Coastal York, Coastal Cumberland, Coastal Rockingham.", text)
+
+    def test_test_email_says_why_a_map_is_missing(self):
+        a = cap("sample_winter_storm_warning.xml")
+        with mock.patch.object(scanner, "alert_map", None), mock.patch.object(scanner, "ALERT_MAP_ERROR", "alert_map.py didn't load (missing)"):
+            maps = scanner.make_maps([a], allow_network=False)
+        self.assertEqual(maps, {})
+        self.assertIn("didn't load", scanner.MAP_PROBLEM)
+        with mock.patch.object(scanner.alert_map, "_load_basemap", side_effect=OSError("no basemap")):
+            maps = scanner.make_maps([a], allow_network=False)
+        self.assertEqual(maps, {})
+        self.assertIn("no basemap", scanner.MAP_PROBLEM)
 
     def test_subject_with_several_changes(self):
         a = cap("sample_winter_storm_warning.xml")

@@ -1,22 +1,27 @@
 # GYX winter alert scanner
 
-Emails you when NWS Gray (GYX) issues, updates, extends, upgrades, cancels or expires a winter alert for Fryeburg, Maine.
+Emails you when NWS Gray (GYX) issues, updates, extends, upgrades, cancels or expires a winter alert for western and southern Maine or central and southern New Hampshire. Each email says whether Fryeburg, Maine is in the alert.
 
 ## What it watches
 
 - **Office:** NWS Gray ME (VTEC office KGYX).
-- **Where:** forecast zone MEZ012 (Southern Oxford) or county MEC017 (Oxford). Snow Squall Warnings are polygon based, so they are tested against Fryeburg's point (44.0176, -70.9806) instead of the whole county.
+- **Where:** any of these forecast zones, or for county based products such as Snow Squall Warnings, their counties:
+  - Western Maine: Northern and Southern Oxford, Northern and Southern Franklin (MEZ007, MEZ012, MEZ008, MEZ013).
+  - Southern Maine: Interior and Coastal York, Central Interior Cumberland, Interior Cumberland Highlands, Coastal Cumberland, Androscoggin, Sagadahoc (MEZ018, MEZ023, MEZ019, MEZ033, MEZ024, MEZ020, MEZ025).
+  - Central and southern New Hampshire: every GYX zone south of Coos County (NHZ003 to NHZ015).
+  - Left out: Coos County NH, Somerset, Kennebec, Lincoln, Knox and Waldo. Change the list with the `ZONES` variable.
+- **Fryeburg:** an alert includes Fryeburg when it lists zone MEZ012 or county MEC017, or for a Snow Squall Warning, when its polygon covers Fryeburg's point (44.0176, -70.9806). The email says so either way.
 - **Alerts (VTEC phenomena):** Winter Storm Watch and Warning (WS), Winter Weather Advisory (WW), Blizzard (BZ), Ice Storm Warning (IS), Extreme Cold Watch and Warning (EC), Cold Weather Advisory (CW), Snow Squall Warning (SQ), plus the retired Wind Chill (WC), Freezing Rain (ZR) and Lake Effect Snow (LE) products in case they appear.
 - **Sources, every run:**
-  - `api.weather.gov/alerts/active?area=ME` (current alerts)
-  - `api.weather.gov/alerts?area=ME&start=...` (the last 6 hours of messages, which catches cancellations and expirations)
+  - `api.weather.gov/alerts/active?area=ME,NH` (current alerts)
+  - `api.weather.gov/alerts?area=ME,NH&start=...` (the last 6 hours of messages, which catches cancellations and expirations)
   - The CAP file feed at `tgftp.nws.noaa.gov/SL.us008001/DF.xml/DC.cap/` (GYX winter files from the last 6 hours)
 
   Whichever source sees a message first triggers the email. Messages are deduplicated by CAP identifier, so each one emails once. If one source is down the others still run; the run fails only if every source fails.
 
 ## What the email looks like
 
-One email per run, with every new message in it. The subject leads with the most important change, for example `Winter Storm Warning issued for Fryeburg`. Each alert gets the headline, issued, begins, ends and message-expires times in Eastern time, the description (with WHAT, WHERE, WHEN and IMPACTS as labeled lines), the instructions, and links to weather.gov and the raw alert.
+One email per run, with every new message in it. The subject leads with the most important change, for example `Winter Storm Warning issued for Fryeburg` when Fryeburg is included, or `Winter Storm Warning issued for Coastal York, Coastal Cumberland and 1 more` when it isn't. Each alert opens with a line saying whether Fryeburg is in it. Each alert gets the headline, issued, begins, ends and message-expires times in Eastern time, the description (with WHAT, WHERE, WHEN and IMPACTS as labeled lines), the instructions, and links to weather.gov and the raw alert.
 
 ### Map
 
@@ -129,7 +134,7 @@ In the repo, go to **Settings**, then **Secrets and variables**, then **Actions*
 ### 5. Test it
 
 1. Open the **Actions** tab and enable workflows if GitHub asks.
-2. Select **GYX winter alert scan**, then **Run workflow**, choose `test-email`, and run it. You should get an email whose subject starts with `Test:`.
+2. Select **GYX winter alert scan**, then **Run workflow**, choose `test-email`, and run it. You should get an email whose subject starts with `Test:`, with a sample map. If the map can't be drawn, the test email says why in its first paragraph and the run log shows a yellow warning, for example when `alert_map.py`, the `basemap` folder or Pillow is missing from the repo.
 3. Run it once more with `scan`. This first scan creates `state.json`.
 
 From then on it runs every 5 minutes on its own.
@@ -141,14 +146,17 @@ Set these as repository **variables** (Settings, Secrets and variables, Actions,
 | Name | Default | What it does |
 | --- | --- | --- |
 | `SKIP_ACTIONS` | empty | VTEC actions not to email, comma separated. `CON` silences routine "remains in effect" reissues, `EXP` silences expiration notices |
-| `ZONES` | `MEZ012,MEC017` | UGC zone and county codes to match |
+| `ZONES` | the area above | UGC zone and county codes to match, comma separated |
+| `AREA_NAME` | `western and southern Maine and central and southern New Hampshire` | How the email footer names the area |
+| `HOME_ZONES` | `MEZ012,MEC017` | Zones and counties that count as Fryeburg |
+| `STATE_AREA` | `ME,NH` | States asked of api.weather.gov |
 | `POINT` | `44.0176,-70.9806` | Point used for polygon alerts |
 | `NWS_OFFICE` | `GYX` | Issuing office |
 | `MAX_AGE_HOURS` | `24` | Never email a message older than this |
 | `HISTORY_HOURS` | `6` | How far back the history and CAP feeds look |
 | `MAPS` | `on` | `off` sends emails without the area map |
 
-Only `SKIP_ACTIONS` and `MAPS` are wired to a repository variable in the workflow; add the others to the workflow's `env:` block if you change them.
+Only `SKIP_ACTIONS`, `MAPS`, `ZONES` and `AREA_NAME` are wired to a repository variable in the workflow; add the others to the workflow's `env:` block if you change them.
 
 ## Running it yourself
 

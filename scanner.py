@@ -37,8 +37,10 @@ from zoneinfo import ZoneInfo
 
 try:
     import alert_map
-except Exception:  # the map is optional; the email still goes out without it
+    ALERT_MAP_ERROR = ""
+except Exception as _exc:  # the map is optional; the email still goes out without it
     alert_map = None
+    ALERT_MAP_ERROR = f"alert_map.py didn't load ({type(_exc).__name__}: {_exc})"
 
 # --------------------------------------------------------------------------
 # Configuration
@@ -46,8 +48,34 @@ except Exception:  # the map is optional; the email still goes out without it
 
 LOCATION_NAME = os.environ.get("LOCATION_NAME", "Fryeburg")
 OFFICE = os.environ.get("NWS_OFFICE", "GYX").upper()          # three letter WFO id
-STATE_AREA = os.environ.get("STATE_AREA", "ME").upper()       # api.weather.gov area filter
-ZONES = {z.strip().upper() for z in os.environ.get("ZONES", "MEZ012,MEC017").split(",") if z.strip()}
+STATE_AREA = (os.environ.get("STATE_AREA") or "ME,NH").upper()  # api.weather.gov area filter
+
+# Area watched: western and southern Maine plus central and southern New Hampshire.
+# Forecast zones and counties, with their NWS names (api.weather.gov, 2026-12-14).
+DEFAULT_AREAS = {
+    # Western Maine: Oxford and Franklin
+    "MEZ007": "Northern Oxford", "MEZ012": "Southern Oxford",
+    "MEZ008": "Northern Franklin", "MEZ013": "Southern Franklin",
+    # Southern Maine: York, Cumberland, Androscoggin, Sagadahoc
+    "MEZ018": "Interior York", "MEZ023": "Coastal York",
+    "MEZ019": "Central Interior Cumberland", "MEZ033": "Interior Cumberland Highlands",
+    "MEZ024": "Coastal Cumberland", "MEZ020": "Androscoggin", "MEZ025": "Sagadahoc",
+    # Central and southern New Hampshire: everything south of Coos County
+    "NHZ003": "Northern Grafton", "NHZ005": "Southern Grafton",
+    "NHZ004": "Northern Carroll", "NHZ006": "Southern Carroll",
+    "NHZ007": "Sullivan", "NHZ008": "Merrimack", "NHZ009": "Belknap", "NHZ010": "Strafford",
+    "NHZ011": "Cheshire", "NHZ012": "Eastern Hillsborough", "NHZ015": "Western and Central Hillsborough",
+    "NHZ013": "Interior Rockingham", "NHZ014": "Coastal Rockingham",
+    # Counties, for county based products such as Snow Squall Warnings
+    "MEC001": "Androscoggin County", "MEC005": "Cumberland County", "MEC007": "Franklin County",
+    "MEC017": "Oxford County", "MEC023": "Sagadahoc County", "MEC031": "York County",
+    "NHC001": "Belknap County", "NHC003": "Carroll County", "NHC005": "Cheshire County",
+    "NHC009": "Grafton County", "NHC011": "Hillsborough County", "NHC013": "Merrimack County",
+    "NHC015": "Rockingham County", "NHC017": "Strafford County", "NHC019": "Sullivan County",
+}
+ZONES = {z.strip().upper() for z in (os.environ.get("ZONES") or ",".join(DEFAULT_AREAS)).split(",") if z.strip()}
+AREA_NAME = os.environ.get("AREA_NAME") or "western and southern Maine and central and southern New Hampshire"
+HOME_ZONES = {z.strip().upper() for z in (os.environ.get("HOME_ZONES") or "MEZ012,MEC017").split(",") if z.strip()}
 _pt = os.environ.get("POINT", "44.0176,-70.9806").split(",")
 POINT_LAT, POINT_LON = float(_pt[0]), float(_pt[1])
 FIRE_ZONE = os.environ.get("FIRE_ZONE", "MEZ109")
@@ -315,11 +343,38 @@ def is_winter(alert: dict) -> bool:
     return alert.get("event") in WINTER_EVENTS
 
 
-def covers_location(alert: dict) -> bool:
-    polygon_based = alert.get("event") in POLYGON_EVENTS or any(x["phen"] in POLYGON_PHEN for x in vtecs(alert))
-    if polygon_based and alert.get("polygon"):
+def _polygon_based(alert: dict) -> bool:
+    return alert.get("event") in POLYGON_EVENTS or any(x["phen"] in POLYGON_PHEN for x in vtecs(alert))
+
+
+def covers_home(alert: dict) -> bool:
+    """True when the alert includes Fryeburg: its polygon holds the point, or it lists the home zone."""
+    if _polygon_based(alert) and alert.get("polygon"):
         return any(point_in_ring(POINT_LAT, POINT_LON, ring) for ring in alert["polygon"])
-    return bool(ZONES & {u.upper() for u in alert.get("ugc", [])})
+    return bool(HOME_ZONES & {u.upper() for u in alert.get("ugc", [])})
+
+
+def covers_location(alert: dict) -> bool:
+    """True when the alert lists any watched zone or county, or its polygon holds Fryeburg."""
+    return bool(ZONES & {u.upper() for u in alert.get("ugc", [])}) or covers_home(alert)
+
+
+def watched_areas(alert: dict) -> list[str]:
+    """Names of the watched zones and counties in the alert, in the order the alert lists them."""
+    codes = [u.upper() for u in alert.get("ugc", []) if u.upper() in ZONES]
+    return [DEFAULT_AREAS.get(c, c) for c in codes]
+
+
+def place_phrase(alert: dict) -> str:
+    """Where the alert is, for the subject: Fryeburg when it's included, otherwise up to two area names."""
+    if covers_home(alert):
+        return LOCATION_NAME
+    names = watched_areas(alert)
+    if not names:
+        return "your area"
+    if len(names) <= 2:
+        return " and ".join(names)
+    return f"{names[0]}, {names[1]} and {len(names) - 2} more"
 
 
 def wanted(alert: dict) -> bool:
@@ -427,8 +482,8 @@ def para_text(p: str) -> str:
 
 def hazard_link(alert: dict) -> str:
     q = urllib.parse.urlencode({
-        "warnzone": sorted(z for z in ZONES if z[2] == "Z")[0] if any(z[2] == "Z" for z in ZONES) else "",
-        "warncounty": sorted(z for z in ZONES if z[2] == "C")[0] if any(z[2] == "C" for z in ZONES) else "",
+        "warnzone": sorted(z for z in HOME_ZONES if z[2] == "Z")[0] if any(z[2] == "Z" for z in HOME_ZONES) else "",
+        "warncounty": sorted(z for z in HOME_ZONES if z[2] == "C")[0] if any(z[2] == "C" for z in HOME_ZONES) else "",
         "firewxzone": FIRE_ZONE,
         "local_place1": f"{LOCATION_NAME} ME",
         "product1": alert.get("event", ""),
@@ -464,6 +519,14 @@ def timing_rows(alert: dict) -> list[tuple[str, str]]:
     return [(k, v) for k, v in rows if v]
 
 
+def home_line(alert: dict) -> str:
+    if covers_home(alert):
+        return f"{LOCATION_NAME} is in this alert."
+    names = watched_areas(alert)
+    where = ", ".join(names) if names else "nearby areas"
+    return f"{LOCATION_NAME} is not in this alert. It covers {where}."
+
+
 def alert_section_html(alert: dict, map_cid: str | None = None) -> str:
     action = primary_action(alert)
     ended = action in {"CAN", "EXP", "UPG"}
@@ -487,6 +550,7 @@ def alert_section_html(alert: dict, map_cid: str | None = None) -> str:
         if ended else "",
         f"<tr><td style=\"padding:12px 14px;font-size:15px;line-height:1.45;color:#111111\">",
         f"<p style=\"margin:0 0 10px 0;font-weight:bold\">{headline}</p>" if headline else "",
+        f"<p style=\"margin:0 0 10px 0\">{html.escape(home_line(alert))}</p>",
         f"<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 12px 0;font-size:15px\">{rows}</table>",
         (f"<img src=\"cid:{map_cid}\" width=\"100%\" alt=\"Map of the {html.escape(alert.get('event', 'alert'))} area\" "
          f"style=\"display:block;width:100%;max-width:640px;height:auto;border:0;margin:0 0 12px 0\">") if map_cid else "",
@@ -505,6 +569,7 @@ def alert_section_text(alert: dict) -> str:
     hl = sentence_case(alert.get("nws_headline")) or alert.get("headline", "")
     if hl:
         lines += [hl, ""]
+    lines += [home_line(alert), ""]
     lines += [f"{k}: {v}" for k, v in timing_rows(alert)]
     desc = text_paragraphs(alert.get("description"))
     if desc:
@@ -521,11 +586,12 @@ def sort_key(alert: dict):
     return (ACTION_RANK.get(action, 9), hazard_color(alert)[2], alert.get("sent") or "")
 
 
-def build_email(alerts: list[dict], test: bool = False, maps: dict | None = None) -> tuple[str, str, str]:
+def build_email(alerts: list[dict], test: bool = False, maps: dict | None = None,
+                map_note: str = "") -> tuple[str, str, str]:
     maps = maps or {}
     alerts = sorted(alerts, key=sort_key)
     lead = alerts[0]
-    subject = f"{event_title(lead)} for {LOCATION_NAME}"
+    subject = f"{event_title(lead)} for {place_phrase(lead)}"
     if len(alerts) > 1:
         subject += f", plus {len(alerts) - 1} more change" + ("s" if len(alerts) > 2 else "")
     if test:
@@ -533,15 +599,17 @@ def build_email(alerts: list[dict], test: bool = False, maps: dict | None = None
     intro = (
         "This is a test of your winter alert scanner. The alert below is a sample, not a real alert."
         if test else
-        f"{lead.get('sender_name') or 'The NWS'} just sent {'a winter alert' if len(alerts) == 1 else str(len(alerts)) + ' winter alert changes'} for {LOCATION_NAME}."
+        f"{lead.get('sender_name') or 'The NWS'} just sent {'a winter alert' if len(alerts) == 1 else str(len(alerts)) + ' winter alert changes'} for your area."
     )
+    if test and map_note:
+        intro += " " + map_note
     body_html = (
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>"
         "<body style=\"margin:0;padding:0;background-color:#FFFFFF\">"
         "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"padding:12px;font-family:Arial,Helvetica,sans-serif\">"
         f"<p style=\"margin:0 0 14px 0;font-size:15px;color:#333333\">{html.escape(intro)}</p>"
         + "".join(alert_section_html(a, maps.get(a["id"])) for a in alerts)
-        + f"<p style=\"margin:4px 0 0 0;font-size:12px;color:#777777\">Zones {html.escape(', '.join(sorted(ZONES)))}. "
+        + f"<p style=\"margin:4px 0 0 0;font-size:12px;color:#777777\">Watching {html.escape(AREA_NAME)}. "
         "Sent by your GYX winter alert scanner.</p>"
         "</td></tr></table></body></html>"
     )
@@ -549,9 +617,19 @@ def build_email(alerts: list[dict], test: bool = False, maps: dict | None = None
     return subject, body_text, body_html
 
 
+MAP_PROBLEM = ""
+
+
 def make_maps(alerts: list[dict], allow_network: bool = True) -> dict[str, tuple[str, bytes]]:
     """Map PNG for each alert that has a polygon or known zones: {alert id: (content id, png bytes)}."""
-    if not MAPS or alert_map is None:
+    global MAP_PROBLEM
+    MAP_PROBLEM = ""
+    if not MAPS:
+        MAP_PROBLEM = "maps are turned off by the MAPS variable"
+        return {}
+    if alert_map is None:
+        MAP_PROBLEM = ALERT_MAP_ERROR or "alert_map.py didn't load"
+        log(f"map skipped: {MAP_PROBLEM}")
         return {}
     out = {}
     for i, a in enumerate(alerts):
@@ -562,8 +640,11 @@ def make_maps(alerts: list[dict], allow_network: bool = True) -> dict[str, tuple
             png = alert_map.render_alert_map(a, color, label, (POINT_LAT, POINT_LON), LOCATION_NAME,
                                              USER_AGENT, allow_network=allow_network, times=map_times(a))
         except Exception as exc:
-            log(f"map skipped: {exc}")
             png = None
+            MAP_PROBLEM = f"{type(exc).__name__}: {exc}"
+        if not png:
+            MAP_PROBLEM = MAP_PROBLEM or getattr(alert_map, "LAST_ERROR", "") or "the map couldn't be drawn"
+            log(f"map skipped: {MAP_PROBLEM}")
         if png:
             out[a["id"]] = (f"alertmap{i}.{int(time.time())}@gyx-winter-alert-scanner", png)
     return out
@@ -681,7 +762,13 @@ def run(args) -> int:
     if args.test_email:
         sample = normalize_cap(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "fixtures", "sample_winter_storm_warning.xml"), "rb").read())
         maps = make_maps([sample], allow_network=not args.dry_run)
-        subject, text, body = build_email([sample], test=True, maps={k: v[0] for k, v in maps.items()})
+        if maps:
+            note = "The map below is what a real alert email looks like."
+            log("Test email map: attached")
+        else:
+            note = f"The map was left off this test because {MAP_PROBLEM or 'it could not be drawn'}."
+            log(f"::warning::Test email map left off: {MAP_PROBLEM or 'unknown reason'}")
+        subject, text, body = build_email([sample], test=True, maps={k: v[0] for k, v in maps.items()}, map_note=note)
         if args.dry_run:
             print(subject, text, sep="\n\n")
             write_preview(args.html_out, body, maps)
@@ -724,7 +811,7 @@ def run(args) -> int:
             return 2
 
     fresh, matching = select_new(candidates, state, now)
-    log(f"{len(matching)} matching {OFFICE} winter messages for {LOCATION_NAME}, {len(fresh)} to email")
+    log(f"{len(matching)} matching {OFFICE} winter messages for the watched area, {len(fresh)} to email")
 
     if state is None:
         state = {"seen": {}}

@@ -1,10 +1,12 @@
 Subject: Winter Weather Advisory cancelled for Fryeburg
 
-NWS Gray ME just sent a winter alert for Fryeburg.
+NWS Gray ME just sent a winter alert for your area.
 
 WINTER WEATHER ADVISORY CANCELLED
 
 Winter Weather Advisory is cancelled
+
+Fryeburg is in this alert.
 
 Issued: Tue Dec 15, 4:00 AM EST
 Message expires: Mon Dec 14, 6:04 AM EST
