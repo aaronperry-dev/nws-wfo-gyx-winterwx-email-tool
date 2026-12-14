@@ -160,7 +160,7 @@ Only `SKIP_ACTIONS`, `MAPS`, `ZONES` and `AREA_NAME` are wired to a repository v
 
 ## Running it yourself
 
-Python 3.9 or newer. The scanner itself is standard library only; the map needs Pillow (`pip install -r requirements.txt`).
+Python 3.9 or newer. The scanner itself is standard library only; the map needs Pillow (`pip install -r requirements.txt`). On GitHub Actions the workflow installs Pillow, and if that step fails the scanner installs it once itself before drawing the map. Set `AUTO_INSTALL_PILLOW=1` to allow the same anywhere else.
 
 ```bash
 python3 scanner.py --dry-run                 # scan live feeds, print any email, change nothing

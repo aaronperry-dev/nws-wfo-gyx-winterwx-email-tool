@@ -377,17 +377,56 @@ def _hex_rgb(h: str) -> tuple[int, int, int]:
     return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 
 
+_pillow_tried = False
+
+
+def ensure_pillow() -> str:
+    """Make sure Pillow can be imported. On a GitHub Actions runner (or with AUTO_INSTALL_PILLOW=1)
+    a missing Pillow is installed once with pip. Returns "" when Pillow is ready, otherwise why not."""
+    global _pillow_tried
+    try:
+        import PIL.Image  # noqa: F401
+        return ""
+    except ImportError as exc:
+        first = f"{type(exc).__name__}: {exc}"
+    auto = os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("AUTO_INSTALL_PILLOW") == "1"
+    if not auto:
+        return f"Pillow isn't installed ({first})"
+    if _pillow_tried:
+        return f"Pillow isn't installed and installing it failed ({first})"
+    _pillow_tried = True
+    import importlib
+    import subprocess
+    import sys
+    print("Pillow missing, installing it with pip", flush=True)
+    try:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                            "pillow>=10.1"], capture_output=True, text=True, timeout=180)
+    except Exception as exc:
+        return f"Pillow isn't installed and pip couldn't run ({type(exc).__name__}: {exc})"
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no output"]
+        return f"Pillow isn't installed and pip failed ({tail[0]})"
+    importlib.invalidate_caches()
+    try:
+        import PIL.Image  # noqa: F401
+        print("Pillow installed", flush=True)
+        return ""
+    except ImportError as exc:
+        return f"Pillow was installed but still won't load ({type(exc).__name__}: {exc})"
+
+
 def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float, float],
                      place: str, user_agent: str, allow_network: bool = True,
                      times: list[tuple[str, str]] | None = None) -> bytes | None:
     """PNG bytes of the alert area map, or None when there's nothing to draw or drawing fails."""
     global LAST_ERROR
     LAST_ERROR = ""
-    try:
-        from PIL import Image, ImageDraw
-    except ImportError:
-        LAST_ERROR = "Pillow isn't installed"
+    problem = ensure_pillow()
+    if problem:
+        LAST_ERROR = problem
         return None
+    from PIL import Image, ImageDraw
     try:
         rings, kind = alert_shapes(alert, user_agent, allow_network)
         rings = [r for r in rings if len(r) >= 3]

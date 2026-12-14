@@ -156,6 +156,21 @@ class EmailTests(unittest.TestCase):
         self.assertTrue(subject.endswith("for Coastal York, Coastal Cumberland and 1 more"), subject)
         self.assertIn("Fryeburg is not in this alert. It covers Coastal York, Coastal Cumberland, Coastal Rockingham.", text)
 
+    def test_pillow_check(self):
+        import subprocess
+        import sys as _sys
+        import alert_map
+        self.assertEqual(alert_map.ensure_pillow(), "")
+        with mock.patch.dict(_sys.modules, {"PIL": None, "PIL.Image": None}):
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "", "AUTO_INSTALL_PILLOW": ""}):
+                self.assertIn("isn't installed", alert_map.ensure_pillow())
+            failed = subprocess.CompletedProcess([], 1, "", "ERROR: no network")
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
+                    mock.patch.object(alert_map, "_pillow_tried", False), \
+                    mock.patch("subprocess.run", return_value=failed) as run:
+                self.assertIn("pip failed (ERROR: no network)", alert_map.ensure_pillow())
+                self.assertIn("pillow>=10.1", run.call_args[0][0])
+
     def test_test_email_says_why_a_map_is_missing(self):
         a = cap("sample_winter_storm_warning.xml")
         with mock.patch.object(scanner, "alert_map", None), mock.patch.object(scanner, "ALERT_MAP_ERROR", "alert_map.py didn't load (missing)"):
