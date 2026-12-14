@@ -25,6 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow for the alert area map
+        # If this step fails the scan still runs; the scanner tries the install once more itself.
+        continue-on-error: true
+        run: |
+          python -m pip install --disable-pip-version-check "pillow>=10.1"
+          python -c "import PIL; print('Pillow', PIL.__version__, 'ready')"
+
       - name: Scan NWS GYX alerts
         env:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
@@ -32,11 +43,14 @@ jobs:
           ALERT_RECIPIENT: ${{ secrets.ALERT_RECIPIENT }}
           USER_AGENT: gyx-winter-alert-scanner/1.0 (${{ github.server_url }}/${{ github.repository }})
           SKIP_ACTIONS: ${{ vars.SKIP_ACTIONS }}
+          MAPS: ${{ vars.MAPS }}
+          ZONES: ${{ vars.ZONES }}
+          AREA_NAME: ${{ vars.AREA_NAME }}
         run: |
           case "${{ github.event.inputs.mode || 'scan' }}" in
-            test-email) python3 scanner.py --test-email ;;
-            dry-run)    python3 scanner.py --dry-run ;;
-            *)          python3 scanner.py ;;
+            test-email) python scanner.py --test-email ;;
+            dry-run)    python scanner.py --dry-run ;;
+            *)          python scanner.py ;;
           esac
 
       - name: Save state
