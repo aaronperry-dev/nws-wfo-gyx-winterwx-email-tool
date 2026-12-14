@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>urn:oid:2.49.0.1.840.0.sample00000000000000000000000000000001.001.1</identifier>
+    <sender>w-nws.webmaster@noaa.gov</sender>
+    <sent>2026-12-15T04:00:00-05:00</sent>
+    <status>Actual</status>
+    <msgType>Alert</msgType>
+    <source>211803 v2.3.0</source>
+    <scope>Public</scope>
+    <code>IPAWSv1.0</code>
+    <info>
+        <language>en-US</language>
+        <category>Met</category>
+        <event>Winter Storm Warning</event>
+        <responseType>Prepare</responseType>
+        <urgency>Expected</urgency>
+        <severity>Severe</severity>
+        <certainty>Likely</certainty>
+        <eventCode>
+            <valueName>SAME</valueName>
+            <value>WSW</value>
+        </eventCode>
+        <eventCode>
+            <valueName>NationalWeatherService</valueName>
+            <value>WSW</value>
+        </eventCode>
+        <effective>2026-12-15T04:00:00-05:00</effective>
+        <onset>2026-12-15T19:00:00-05:00</onset>
+        <expires>2026-12-15T16:00:00-05:00</expires>
+        <senderName>NWS Gray ME</senderName>
+        <headline>Winter Storm Warning issued December 15 at 4:00AM EST until December 16 at 1:00PM EST by NWS Gray ME</headline>
+        <description>* WHAT...Heavy snow. Total snow accumulations 8 to 14 inches.
+
+* WHERE...Southern Oxford County.
+
+* WHEN...From 7 PM this evening to 1 PM EST Wednesday.
+
+* IMPACTS...Travel could be very difficult. The hazardous conditions
+could impact the Wednesday morning commute.
+</description>
+        <instruction>If you must travel, keep an extra flashlight, food, and water in your
+vehicle in case of an emergency.</instruction>
+        <web>http://www.weather.gov</web>
+        <parameter>
+            <valueName>AWIPSidentifier</valueName>
+            <value>WSWGYX</value>
+        </parameter>
+        <parameter>
+            <valueName>WMOidentifier</valueName>
+            <value>WWUS41 KGYX 150900</value>
+        </parameter>
+        <parameter>
+            <valueName>NWSheadline</valueName>
+            <value>WINTER STORM WARNING IN EFFECT FROM 7 PM THIS EVENING TO 1 PM EST WEDNESDAY</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>EAS</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>NWEM</value>
+        </parameter>
+        <parameter>
+            <valueName>EAS-ORG</valueName>
+            <value>WXR</value>
+        </parameter>
+        <parameter>
+            <valueName>VTEC</valueName>
+            <value>/O.NEW.KGYX.WS.W.0003.261216T0000Z-261216T1800Z/</value>
+        </parameter>
+        <parameter>
+            <valueName>eventEndingTime</valueName>
+            <value>2026-12-16T13:00:00-05:00</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>CMAS</value>
+        </parameter>
+        <area>
+            <areaDesc>Southern Oxford; Southern Franklin; Southern Somerset</areaDesc>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ012</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ013</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ014</value>
+            </geocode>
+        </area>
+    </info>
+</alert>

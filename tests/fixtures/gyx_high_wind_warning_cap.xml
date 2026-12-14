@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>urn:oid:2.49.0.1.840.0.94cff5af794a9e8da0a2d07363cd2281017a0aae.001.2</identifier>
+    <sender>w-nws.webmaster@noaa.gov</sender>
+    <sent>2026-12-14T02:09:00-05:00</sent>
+    <status>Actual</status>
+    <msgType>Alert</msgType>
+    <source>211803 v2.3.0</source>
+    <scope>Public</scope>
+    <code>IPAWSv1.0</code>
+    <info>
+        <language>en-US</language>
+        <category>Met</category>
+        <event>High Wind Warning</event>
+        <responseType>Prepare</responseType>
+        <urgency>Expected</urgency>
+        <severity>Severe</severity>
+        <certainty>Likely</certainty>
+        <eventCode>
+            <valueName>SAME</valueName>
+            <value>HWW</value>
+        </eventCode>
+        <eventCode>
+            <valueName>NationalWeatherService</valueName>
+            <value>HWW</value>
+        </eventCode>
+        <effective>2026-12-14T02:09:00-05:00</effective>
+        <onset>2026-12-14T23:00:00-05:00</onset>
+        <expires>2026-12-14T14:15:00-05:00</expires>
+        <senderName>NWS Gray ME</senderName>
+        <headline>High Wind Warning issued December 14 at 2:09AM EST until December 15 at 7:00AM EST by NWS Gray ME</headline>
+        <description>* WHAT...South winds 20 to 30 mph with gusts up to 60 mph expected.
+
+* WHERE...Coastal Waldo, Knox, Lincoln, and Sagadahoc Counties.
+
+* WHEN...From 11 PM this evening to 7 AM EST Tuesday.
+
+* IMPACTS...Damaging winds could blow down trees and power lines. The
+power outage threat is elevated. Travel could be difficult,
+especially for high profile vehicles.
+</description>
+        <instruction>People are urged to secure loose objects that could be blown around
+or damaged by the wind.</instruction>
+        <web>http://www.weather.gov</web>
+        <parameter>
+            <valueName>AWIPSidentifier</valueName>
+            <value>NPWGYX</value>
+        </parameter>
+        <parameter>
+            <valueName>WMOidentifier</valueName>
+            <value>WWUS71 KGYX 140709</value>
+        </parameter>
+        <parameter>
+            <valueName>NWSheadline</valueName>
+            <value>HIGH WIND WARNING IN EFFECT FROM 11 PM THIS EVENING TO 7 AM EST TUESDAY</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>EAS</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>NWEM</value>
+        </parameter>
+        <parameter>
+            <valueName>EAS-ORG</valueName>
+            <value>WXR</value>
+        </parameter>
+        <parameter>
+            <valueName>VTEC</valueName>
+            <value>/O.NEW.KGYX.HW.W.0001.261215T0400Z-261215T1200Z/</value>
+        </parameter>
+        <parameter>
+            <valueName>eventEndingTime</valueName>
+            <value>2026-12-15T07:00:00-05:00</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>CMAS</value>
+        </parameter>
+        <area>
+            <areaDesc>Sagadahoc; Lincoln; Knox; Coastal Waldo</areaDesc>
+            <geocode>
+                <valueName>SAME</valueName>
+                <value>023023</value>
+            </geocode>
+            <geocode>
+                <valueName>SAME</valueName>
+                <value>023015</value>
+            </geocode>
+            <geocode>
+                <valueName>SAME</valueName>
+                <value>023013</value>
+            </geocode>
+            <geocode>
+                <valueName>SAME</valueName>
+                <value>023027</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ025</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ026</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ027</value>
+            </geocode>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEZ028</value>
+            </geocode>
+        </area>
+    </info>
+</alert>

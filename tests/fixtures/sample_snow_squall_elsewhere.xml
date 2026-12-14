@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>urn:oid:2.49.0.1.840.0.sample00000000000000000000000000000002.003.1</identifier>
+    <sender>w-nws.webmaster@noaa.gov</sender>
+    <sent>2026-12-15T15:00:00-05:00</sent>
+    <status>Actual</status>
+    <msgType>Alert</msgType>
+    <source>211803 v2.3.0</source>
+    <scope>Public</scope>
+    <code>IPAWSv1.0</code>
+    <info>
+        <language>en-US</language>
+        <category>Met</category>
+        <event>Snow Squall Warning</event>
+        <responseType>Prepare</responseType>
+        <urgency>Expected</urgency>
+        <severity>Severe</severity>
+        <certainty>Likely</certainty>
+        <eventCode>
+            <valueName>SAME</valueName>
+            <value>SQW</value>
+        </eventCode>
+        <eventCode>
+            <valueName>NationalWeatherService</valueName>
+            <value>SQW</value>
+        </eventCode>
+        <effective>2026-12-15T15:00:00-05:00</effective>
+        <onset>2026-12-15T15:00:00-05:00</onset>
+        <expires>2026-12-15T15:45:00-05:00</expires>
+        <senderName>NWS Gray ME</senderName>
+        <headline>Snow Squall Warning issued December 15 at 3:00PM EST until December 15 at 3:45PM EST by NWS Gray ME</headline>
+        <description>At 300 PM EST, a dangerous snow squall was located along a line
+extending from Bethel to Conway, moving east at 35 mph.</description>
+        <instruction>Consider avoiding or delaying travel until the snow squall passes.</instruction>
+        <web>http://www.weather.gov</web>
+        <parameter>
+            <valueName>AWIPSidentifier</valueName>
+            <value>SQWGYX</value>
+        </parameter>
+        <parameter>
+            <valueName>WMOidentifier</valueName>
+            <value>WWUS41 KGYX 150900</value>
+        </parameter>
+        <parameter>
+            <valueName>NWSheadline</valueName>
+            <value></value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>EAS</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>NWEM</value>
+        </parameter>
+        <parameter>
+            <valueName>EAS-ORG</valueName>
+            <value>WXR</value>
+        </parameter>
+        <parameter>
+            <valueName>VTEC</valueName>
+            <value>/O.NEW.KGYX.SQ.W.0002.261215T2000Z-261215T2045Z/</value>
+        </parameter>
+        <parameter>
+            <valueName>eventEndingTime</valueName>
+            <value>2026-12-15T15:45:00-05:00</value>
+        </parameter>
+        <parameter>
+            <valueName>BLOCKCHANNEL</valueName>
+            <value>CMAS</value>
+        </parameter>
+        <area>
+            <areaDesc>Oxford, ME</areaDesc>
+            <polygon>44.30,-70.60 44.45,-70.60 44.45,-70.35 44.30,-70.35 44.30,-70.60</polygon>
+            <geocode>
+                <valueName>UGC</valueName>
+                <value>MEC017</value>
+            </geocode>
+        </area>
+    </info>
+</alert>

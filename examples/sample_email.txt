@@ -1,0 +1,45 @@
+Subject: Snow Squall Warning issued for Fryeburg, plus 1 more change
+
+NWS Gray ME just sent 2 winter alert changes for Fryeburg.
+
+SNOW SQUALL WARNING ISSUED
+
+Snow Squall Warning issued December 15 at 3:00PM EST until December 15 at 3:45PM EST by NWS Gray ME
+
+Issued: Tue Dec 15, 3:00 PM EST
+Begins: Tue Dec 15, 3:00 PM EST
+Ends: Tue Dec 15, 3:45 PM EST
+Message expires: Tue Dec 15, 3:45 PM EST
+
+Details
+At 300 PM EST, a dangerous snow squall was located along a line extending from Bethel to Conway, moving east at 35 mph.
+
+What to do
+Consider avoiding or delaying travel until the snow squall passes.
+
+Read it on weather.gov: https://forecast.weather.gov/showsigwx.php?warnzone=MEZ012&warncounty=MEC017&firewxzone=MEZ109&local_place1=Fryeburg+ME&product1=Snow+Squall+Warning
+Raw alert: https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.sample00000000000000000000000000000002.002.1
+
+----------
+
+WINTER STORM WARNING ISSUED
+
+Winter Storm Warning in effect from 7 PM this evening to 1 PM EST Wednesday
+
+Issued: Tue Dec 15, 4:00 AM EST
+Begins: Tue Dec 15, 7:00 PM EST
+Ends: Wed Dec 16, 1:00 PM EST
+Message expires: Tue Dec 15, 4:00 PM EST
+
+Details
+What: Heavy snow. Total snow accumulations 8 to 14 inches.
+Where: Southern Oxford County.
+When: From 7 PM this evening to 1 PM EST Wednesday.
+Impacts: Travel could be very difficult. The hazardous conditions could impact the Wednesday morning commute.
+
+What to do
+If you must travel, keep an extra flashlight, food, and water in your vehicle in case of an emergency.
+
+Read it on weather.gov: https://forecast.weather.gov/showsigwx.php?warnzone=MEZ012&warncounty=MEC017&firewxzone=MEZ109&local_place1=Fryeburg+ME&product1=Winter+Storm+Warning
+Raw alert: https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.sample00000000000000000000000000000001.001.1
+
