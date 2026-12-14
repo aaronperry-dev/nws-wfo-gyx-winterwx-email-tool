@@ -1,0 +1,14 @@
+{
+ "west": -74.0,
+ "east": -66.8,
+ "south": 42.0,
+ "north": 46.8,
+ "step": 0.0018,
+ "water": [
+  176,
+  214,
+  238
+ ],
+ "source": "Elevation: AWS Terrain Tiles (USGS 3DEP, CDEM). Lakes: 3DEP and Natural Earth.",
+ "built": "2026-12-14"
+}

@@ -171,6 +171,149 @@ class ColorTests(unittest.TestCase):
         self.assertIn('bgcolor="#7B68EE"', body)
 
 
+class MapTests(unittest.TestCase):
+    def test_zone_alert_gets_a_map(self):
+        a = cap("sample_winter_storm_warning.xml")
+        maps = scanner.make_maps([a], allow_network=False)
+        cid, png = maps[a["id"]]
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        from PIL import Image
+        from io import BytesIO
+        self.assertEqual(Image.open(BytesIO(png)).size, (640, 440))
+        _, _, body = scanner.build_email([a], maps={a["id"]: cid})
+        self.assertIn(f'src="cid:{cid}"', body)
+
+    def test_polygon_alert_uses_its_polygon(self):
+        import alert_map
+        rings, kind = alert_map.alert_shapes(cap("sample_snow_squall_fryeburg.xml"), "test", allow_network=False)
+        self.assertEqual(kind, "polygon")
+        self.assertEqual(len(rings), 1)
+
+    def test_zone_alert_uses_zone_outlines(self):
+        import alert_map
+        rings, kind = alert_map.alert_shapes(cap("sample_winter_storm_warning.xml"), "test", allow_network=False)
+        self.assertEqual(kind, "zones")
+        self.assertGreaterEqual(len(rings), 3)
+
+    def test_unknown_area_offline_has_no_map(self):
+        a = cap("sample_winter_storm_warning.xml")
+        a["ugc"] = ["XXZ999"]
+        self.assertEqual(scanner.make_maps([a], allow_network=False), {})
+
+    def test_map_failure_still_builds_the_email(self):
+        a = cap("sample_winter_storm_warning.xml")
+        with mock.patch.object(scanner.alert_map, "render_alert_map", side_effect=RuntimeError("boom")):
+            maps = scanner.make_maps([a], allow_network=False)
+        self.assertEqual(maps, {})
+        _, _, body = scanner.build_email([a], maps={})
+        self.assertNotIn("cid:", body)
+
+    def test_town_labels_never_overlap_and_fryeburg_always_shows(self):
+        import alert_map
+        def apart(a, b):
+            return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+        for name in ("sample_winter_storm_warning.xml", "sample_snow_squall_fryeburg.xml", "sample_snow_squall_elsewhere.xml"):
+            a = cap(name)
+            self.assertTrue(scanner.make_maps([a], allow_network=False), name)
+            labels = alert_map.LAST_LABELS
+            self.assertEqual(labels[0][0], "Fryeburg", name)
+            self.assertGreaterEqual(len(labels), 10, name)
+            towns = [n for n, _ in labels[1:] if not n.startswith(("I-", "SR-"))]
+            self.assertLessEqual(len(towns), alert_map.MAX_TOWN_LABELS, name)
+            for i, (n1, b1) in enumerate(labels):
+                self.assertGreaterEqual(b1[0], 0, n1)
+                for box in alert_map.LAST_RESERVED:
+                    self.assertTrue(apart(b1, box), f"{name}: {n1} overlaps the legend or credit")
+                self.assertGreaterEqual(b1[1], 0, n1)
+                for n2, b2 in labels[i + 1:]:
+                    self.assertTrue(apart(b1, b2), f"{name}: {n1} overlaps {n2}")
+
+    def test_state_route_shields_show_and_stay_within_the_cap(self):
+        import alert_map
+        a = cap("sample_winter_storm_warning.xml")
+        self.assertTrue(scanner.make_maps([a], allow_network=False))
+        state = [n for n, _ in alert_map.LAST_LABELS if n.startswith("SR-")]
+        self.assertGreaterEqual(len(state), 1)
+        self.assertLessEqual(len(state), alert_map.MAX_STATE_SHIELDS)
+        self.assertEqual(len(state), len(set(state)))
+        icon = alert_map.state_route_shield("113", 36)
+        self.assertEqual(icon.mode, "RGBA")
+        self.assertGreater(icon.width, icon.height)
+
+    def test_map_shows_issued_start_and_end_times(self):
+        import alert_map
+        a = cap("sample_winter_storm_warning.xml")
+        self.assertTrue(scanner.make_maps([a], allow_network=False))
+        rows = dict(alert_map.LAST_TIMES)
+        self.assertEqual(list(rows), ["Issued", "Starts", "Ends"])
+        for v in rows.values():
+            self.assertRegex(v, r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}/\d{1,2} \d{1,2}:\d{2} (AM|PM) (EST|EDT)$")
+        self.assertEqual(rows["Issued"], scanner.map_time(a["sent"]))
+        self.assertEqual(rows["Ends"], scanner.map_time(a.get("ends") or a["expires"]))
+
+    def test_cancelled_map_shows_issued_time_and_status(self):
+        import alert_map
+        a = scanner.normalize_api(as_gyx(live()["caribou_wwa_cancel"]), "t")
+        self.assertTrue(scanner.make_maps([a], allow_network=False))
+        rows = dict(alert_map.LAST_TIMES)
+        self.assertEqual(rows["Status"], "Cancelled")
+        self.assertIn("Issued", rows)
+        self.assertNotIn("Starts", rows)
+
+    def test_map_time_format(self):
+        self.assertEqual(scanner.map_time("2026-12-15T21:00:00Z"), "Tue 12/15 4:00 PM EST")
+        self.assertEqual(scanner.map_time("2026-07-04T16:30:00Z"), "Sat 7/4 12:30 PM EDT")
+        self.assertEqual(scanner.map_time(None), "")
+
+    def test_terrain_basemap_has_water_and_land(self):
+        import alert_map
+        img, meta = alert_map._load_terrain()
+        self.assertIsNotNone(img)
+        self.assertTrue(alert_map._is_water(img, meta, -69.5, 43.4))       # Gulf of Maine
+        self.assertTrue(alert_map._is_water(img, meta, -70.57, 43.85))     # Sebago Lake
+        self.assertFalse(alert_map._is_water(img, meta, -71.303, 44.271))  # Mount Washington
+        self.assertFalse(alert_map._is_water(img, meta, -70.98, 44.02))    # Fryeburg
+        routes = {r["route"] for r in alert_map._load_roads() if r.get("kind", "interstate") == "interstate"}
+        self.assertTrue({"93", "95", "295"} <= routes)
+        state = {r["route"] for r in alert_map._load_roads() if r.get("kind") == "state"}
+        self.assertTrue({"16", "113", "302"} & state or {"16", "25"} <= state)
+
+    def test_credit_is_only_the_site(self):
+        import alert_map
+        self.assertTrue(scanner.make_maps([cap("sample_winter_storm_warning.xml")], allow_network=False))
+        self.assertEqual(alert_map.LAST_CREDIT[-1], "aaronperry-dev.github.io")
+        text = " ".join(alert_map.LAST_CREDIT)
+        self.assertEqual(alert_map.LAST_CREDIT, ["aaronperry-dev.github.io"])
+        self.assertNotIn("3DEP", text)
+        self.assertNotIn("Alert zones", text)
+
+    def test_town_list_is_ranked(self):
+        import alert_map
+        towns = alert_map._load_towns()
+        names = {t["name"] for t in towns}
+        for must in ("Portland", "North Conway", "Bridgton", "Mt Washington"):
+            self.assertIn(must, names)
+        self.assertTrue(all(t["rank"] in (1, 2, 3) for t in towns))
+
+    def test_maps_can_be_turned_off(self):
+        with mock.patch.object(scanner, "MAPS", False):
+            self.assertEqual(scanner.make_maps([cap("sample_winter_storm_warning.xml")], allow_network=False), {})
+
+    def test_message_embeds_map_inline(self):
+        a = cap("sample_winter_storm_warning.xml")
+        maps = scanner.make_maps([a], allow_network=False)
+        subject, text, body = scanner.build_email([a], maps={k: v[0] for k, v in maps.items()})
+        env = {"GMAIL_ADDRESS": "sender@example.com", "GMAIL_APP_PASSWORD": "x", "ALERT_RECIPIENT": "to@example.com"}
+        with mock.patch.dict(os.environ, env):
+            msg = scanner.build_message(subject, text, body, list(maps.values()))
+        images = [p for p in msg.walk() if p.get_content_type() == "image/png"]
+        self.assertEqual(len(images), 1)
+        cid = images[0]["Content-ID"].strip("<>")
+        html_part = next(p for p in msg.walk() if p.get_content_type() == "text/html")
+        self.assertIn(f"cid:{cid}", html_part.get_content())
+        self.assertEqual(images[0].get_content_disposition(), "inline")
+
+
 class RunTests(unittest.TestCase):
     """Whole run with the network and Gmail mocked out."""
 

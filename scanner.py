@@ -35,6 +35,11 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from zoneinfo import ZoneInfo
 
+try:
+    import alert_map
+except Exception:  # the map is optional; the email still goes out without it
+    alert_map = None
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -50,6 +55,7 @@ STATE_FILE = os.environ.get("STATE_FILE", "state.json")
 USER_AGENT = os.environ.get("USER_AGENT") or "gyx-winter-alert-scanner/1.0 (GitHub Actions)"
 # VTEC actions to stay quiet about, comma separated, for example "CON,EXP".
 SKIP_ACTIONS = {a.strip().upper() for a in os.environ.get("SKIP_ACTIONS", "").split(",") if a.strip()}
+MAPS = os.environ.get("MAPS", "on").lower() not in {"off", "0", "false", "no"}
 MAX_AGE_HOURS = float(os.environ.get("MAX_AGE_HOURS", "24"))   # never email messages older than this
 HISTORY_HOURS = float(os.environ.get("HISTORY_HOURS", "6"))    # look-back for the history and CAP feeds
 PRUNE_DAYS = 14
@@ -367,6 +373,28 @@ def fmt_time(value: str | None) -> str:
     return local.strftime("%a %b %-d, %-I:%M %p %Z")
 
 
+def map_time(value: str | None) -> str:
+    """Short Eastern time for the map image, like 'Mon 12/15 4:00 PM EST'."""
+    dt = parse_time(value)
+    if not dt:
+        return ""
+    local = dt.astimezone(EASTERN)
+    return f"{local:%a} {local.month}/{local.day} {local:%-I:%M %p %Z}"
+
+
+def map_times(alert: dict) -> list[tuple[str, str]]:
+    """Rows of the time box drawn on the map: issued, starts and ends, or how the alert ended."""
+    action = primary_action(alert)
+    rows = [("Issued", map_time(alert.get("sent")))]
+    if action in {"CAN", "UPG"}:
+        rows.append(("Status", "Cancelled" if action == "CAN" else "Upgraded"))
+    else:
+        if action != "EXP":
+            rows.append(("Starts", map_time(alert.get("onset") or alert.get("effective"))))
+        rows.append(("Ends", map_time(alert.get("ends") or alert.get("expires"))))
+    return [(k, v) for k, v in rows if v]
+
+
 def event_title(alert: dict) -> str:
     action = primary_action(alert)
     return f"{alert.get('event') or 'Winter alert'} {ACTION_WORDS.get(action, 'issued')}"
@@ -436,7 +464,7 @@ def timing_rows(alert: dict) -> list[tuple[str, str]]:
     return [(k, v) for k, v in rows if v]
 
 
-def alert_section_html(alert: dict) -> str:
+def alert_section_html(alert: dict, map_cid: str | None = None) -> str:
     action = primary_action(alert)
     ended = action in {"CAN", "EXP", "UPG"}
     name, color, _ = hazard_color(alert)
@@ -460,6 +488,8 @@ def alert_section_html(alert: dict) -> str:
         f"<tr><td style=\"padding:12px 14px;font-size:15px;line-height:1.45;color:#111111\">",
         f"<p style=\"margin:0 0 10px 0;font-weight:bold\">{headline}</p>" if headline else "",
         f"<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 12px 0;font-size:15px\">{rows}</table>",
+        (f"<img src=\"cid:{map_cid}\" width=\"100%\" alt=\"Map of the {html.escape(alert.get('event', 'alert'))} area\" "
+         f"style=\"display:block;width:100%;max-width:640px;height:auto;border:0;margin:0 0 12px 0\">") if map_cid else "",
         f"<p style=\"margin:0 0 6px 0;font-weight:bold;text-decoration:underline\">Details</p>{desc}" if desc else "",
         f"<p style=\"margin:8px 0 6px 0;font-weight:bold;text-decoration:underline\">What to do</p>{instr}" if instr else "",
         f"<p style=\"margin:8px 0 0 0;font-size:14px\"><a href=\"{html.escape(hazard_link(alert))}\">Read it on weather.gov</a>"
@@ -491,7 +521,8 @@ def sort_key(alert: dict):
     return (ACTION_RANK.get(action, 9), hazard_color(alert)[2], alert.get("sent") or "")
 
 
-def build_email(alerts: list[dict], test: bool = False) -> tuple[str, str, str]:
+def build_email(alerts: list[dict], test: bool = False, maps: dict | None = None) -> tuple[str, str, str]:
+    maps = maps or {}
     alerts = sorted(alerts, key=sort_key)
     lead = alerts[0]
     subject = f"{event_title(lead)} for {LOCATION_NAME}"
@@ -509,7 +540,7 @@ def build_email(alerts: list[dict], test: bool = False) -> tuple[str, str, str]:
         "<body style=\"margin:0;padding:0;background-color:#FFFFFF\">"
         "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"padding:12px;font-family:Arial,Helvetica,sans-serif\">"
         f"<p style=\"margin:0 0 14px 0;font-size:15px;color:#333333\">{html.escape(intro)}</p>"
-        + "".join(alert_section_html(a) for a in alerts)
+        + "".join(alert_section_html(a, maps.get(a["id"])) for a in alerts)
         + f"<p style=\"margin:4px 0 0 0;font-size:12px;color:#777777\">Zones {html.escape(', '.join(sorted(ZONES)))}. "
         "Sent by your GYX winter alert scanner.</p>"
         "</td></tr></table></body></html>"
@@ -518,7 +549,27 @@ def build_email(alerts: list[dict], test: bool = False) -> tuple[str, str, str]:
     return subject, body_text, body_html
 
 
-def send_email(subject: str, body_text: str, body_html: str) -> None:
+def make_maps(alerts: list[dict], allow_network: bool = True) -> dict[str, tuple[str, bytes]]:
+    """Map PNG for each alert that has a polygon or known zones: {alert id: (content id, png bytes)}."""
+    if not MAPS or alert_map is None:
+        return {}
+    out = {}
+    for i, a in enumerate(alerts):
+        ended = primary_action(a) in {"CAN", "EXP", "UPG"}
+        color = NEUTRAL_COLOR[1] if ended else hazard_color(a)[1]
+        label = f"{a.get('event') or 'Winter alert'}" + (f" ({ACTION_WORDS.get(primary_action(a))})" if ended else "")
+        try:
+            png = alert_map.render_alert_map(a, color, label, (POINT_LAT, POINT_LON), LOCATION_NAME,
+                                             USER_AGENT, allow_network=allow_network, times=map_times(a))
+        except Exception as exc:
+            log(f"map skipped: {exc}")
+            png = None
+        if png:
+            out[a["id"]] = (f"alertmap{i}.{int(time.time())}@gyx-winter-alert-scanner", png)
+    return out
+
+
+def build_message(subject: str, body_text: str, body_html: str, images: list | None = None) -> EmailMessage:
     sender = os.environ.get("GMAIL_ADDRESS", "").strip()
     password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
     recipients = [r.strip() for r in os.environ.get("ALERT_RECIPIENT", "").split(",") if r.strip()]
@@ -532,6 +583,16 @@ def send_email(subject: str, body_text: str, body_html: str) -> None:
     msg["Message-ID"] = make_msgid(domain="gyx-winter-alert-scanner")
     msg.set_content(body_text)
     msg.add_alternative(body_html, subtype="html")
+    html_part = msg.get_payload()[1]
+    for n, (cid, png) in enumerate(images or []):
+        html_part.add_related(png, "image", "png", cid=f"<{cid}>", disposition="inline", filename=f"alert-map-{n + 1}.png")
+    return msg
+
+
+def send_email(subject: str, body_text: str, body_html: str, images: list | None = None) -> None:
+    msg = build_message(subject, body_text, body_html, images)
+    sender = msg["From"].addresses[0].addr_spec
+    password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
     last = None
     for attempt in range(3):
         try:
@@ -598,6 +659,20 @@ def select_new(candidates: list[dict], state: dict | None, now: datetime) -> tup
     return fresh, matching
 
 
+def write_preview(path: str | None, body: str, maps: dict) -> None:
+    """Save the HTML email, with each map saved next to it as a PNG file it points to."""
+    if not path:
+        return
+    base = os.path.splitext(path)[0]
+    for n, (aid, (cid, png)) in enumerate(maps.items()):
+        img_path = f"{base}_map{n + 1}.png"
+        with open(img_path, "wb") as fh:
+            fh.write(png)
+        body = body.replace(f"cid:{cid}", os.path.basename(img_path))
+    with open(path, "w") as fh:
+        fh.write(body)
+
+
 def run(args) -> int:
     now = parse_time(args.now) if args.now else utcnow()
     state = None if args.fixture else load_state(STATE_FILE)
@@ -605,11 +680,13 @@ def run(args) -> int:
 
     if args.test_email:
         sample = normalize_cap(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "fixtures", "sample_winter_storm_warning.xml"), "rb").read())
-        subject, text, body = build_email([sample], test=True)
+        maps = make_maps([sample], allow_network=not args.dry_run)
+        subject, text, body = build_email([sample], test=True, maps={k: v[0] for k, v in maps.items()})
         if args.dry_run:
             print(subject, text, sep="\n\n")
+            write_preview(args.html_out, body, maps)
         else:
-            send_email(subject, text, body)
+            send_email(subject, text, body, list(maps.values()))
             log("Test email sent.")
         return 0
 
@@ -654,14 +731,13 @@ def run(args) -> int:
         log("No state file yet: this run records what is already out and only emails alerts still in effect.")
 
     if fresh:
-        subject, text, body = build_email(fresh)
+        maps = make_maps(fresh, allow_network=not args.fixture)
+        subject, text, body = build_email(fresh, maps={k: v[0] for k, v in maps.items()})
         if args.dry_run or args.fixture:
             print(f"Subject: {subject}\n\n{text}")
-            if args.html_out:
-                with open(args.html_out, "w") as fh:
-                    fh.write(body)
+            write_preview(args.html_out, body, maps)
         else:
-            send_email(subject, text, body)
+            send_email(subject, text, body, list(maps.values()))
             log(f"Emailed: {subject}")
 
     if not args.fixture and not args.dry_run:
