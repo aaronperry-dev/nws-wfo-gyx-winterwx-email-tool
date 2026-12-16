@@ -29,15 +29,14 @@ Each alert in the email gets a map of its area, embedded inline so it shows in t
 
 - **Polygon alerts** (Snow Squall Warnings and anything else that carries a polygon) are drawn from the alert's own polygon.
 - **Zone alerts** (most winter products) shade the forecast zones in the alert's UGC list, or its counties when it lists counties only.
-- The background is shaded terrain relief, tinted with an elevation color ramp (green lowlands, tan hills, brown mountains, light gray summits) and lightened so the alert color stands out. Lakes and ocean are light blue. County lines, state lines, state highways and interstates are drawn on top. State highways are thinner and lighter gray than the interstates. Each interstate gets an Interstate shield drawn in the Google Maps style (white rim, red band, blue field, bold white numerals), with a wider shield for three digit routes. State highways get the Google Maps state route shield (a white rounded box with black numerals), up to 8 per map.
-- The alert area is shaded in the product's NWS color, see-through so the terrain still shows, with a dark edge and a white halo around it so it reads on any background. Up to 30 towns are labeled in a regular weight with a thin white outline, and Fryeburg is marked in bold. Cancelled, upgraded and expiring messages are shaded gray.
-- The bottom right corner credits aaronperry-dev.github.io.
-- County and state lines come from the zone file; along the coast, where the county outline is the shoreline, the line is left off because the terrain image already shows the coast.
-- The box in the top left corner names the product and lists when it was issued, when it starts and when it ends, in Eastern time (for example Tue 12/15 7:00 PM EST). A cancelled or upgraded alert shows when that message was issued and its status in place of the start and end times. Town labels stay clear of this box.
-- Zone, county and state outlines come from `basemap/gyx_basemap.json`, built once from api.weather.gov zone geometry by `tools/build_basemap.py` (all GYX forecast zones, and every county in ME, NH, VT and MA). A zone that isn't in that file is fetched from api.weather.gov when needed.
-- Towns come from `basemap/towns.json`, built by `tools/build_towns.py` from the NWS place list that api.weather.gov uses for forecast points, plus Mount Washington. Each town has a rank: cities and regional hubs are labeled first, then state route shields, then other towns nearest Fryeburg. A label is moved to the right, left, above, below or a corner of its dot, and a town is left off when no spot is clear, so labels never overlap each other, the highway shields, the legend or the credit. Fryeburg is always labeled. Small villages that aren't in the NWS place list, such as Lovell or Brownfield, don't appear.
+- The graphic is 640 by 480 pixels in three parts. A dark header band names the product and the issuing office, lists the issued, start and end times, and ends in a stripe of the product's NWS color. The map sits in the middle. A light footer holds a scale bar in miles and the aaronperry-dev.github.io credit.
+- The map uses a quiet cartographic style so the alert stands out: gray shaded relief (the elevation colors are muted almost to gray and lightened), soft blue lakes and ocean, thin gray county lines, darker state lines, and thin muted brown interstates with lighter state highways under them. Interstates get small Google Maps style Interstate shields, and up to 6 state highways get Google Maps style state route shields.
+- The alert area is shaded in the product's NWS color, see-through so the relief still shows, with a crisp darker edge in the same color. Cancelled, upgraded and expiring messages are shaded gray.
+- Up to 30 towns are labeled with a thin white outline: cities in medium weight, other towns in regular weight. Fryeburg is marked with a bullseye and a semibold label.
+- Towns come from `basemap/towns.json`, built by `tools/build_towns.py` from the NWS place list that api.weather.gov uses for forecast points, plus Mount Washington. Each town has a rank: cities and regional hubs are labeled first, then state route shields, then other towns nearest Fryeburg. A label is moved to the right, left, above, below or a corner of its dot, and a town is left off when no spot is clear, so labels never overlap each other or the highway shields. Fryeburg is always labeled. Small villages that aren't in the NWS place list, such as Lovell or Brownfield, don't appear.
 - Terrain and water come from `basemap/terrain.jpg`, built once by `tools/build_terrain.py` from AWS Terrain Tiles (USGS 3DEP elevation in the US, Canadian CDEM across the border, bathymetry offshore; https://registry.opendata.aws/terrain-tiles/). Lakes are the areas 3DEP flattens to one height, plus Natural Earth 1:10m lakes (public domain) for the largest lakes. Ponds smaller than about half a kilometer across don't show.
-- Map text uses DejaVu Sans from the `fonts` folder (free to share, license in `fonts/DEJAVU-LICENSE.txt`), so the map looks the same on GitHub's servers as on your computer.
+- Map text uses Inter from the `fonts` folder (free to share under the SIL Open Font License, in `fonts/INTER-LICENSE.txt`), so the map looks the same on GitHub's servers as on your computer.
+- State, province and Canada borders come from `basemap/borders.json`, built by `tools/build_borders.py` from Natural Earth 1:10m boundary lines (public domain). They run across lakes, rivers and bays, such as Lake Umbagog and Lake Champlain, so every border shows on top of the water. The sea boundary with Canada is dashed.
 - Interstates and state highways come from `basemap/interstates.json`, built by `tools/build_roads.py` from Natural Earth 1:10m roads (public domain). Their lines are generalized, so they can sit a few hundred meters off the real road. Natural Earth keeps only the main state routes, so some smaller ones (for example ME 113 and ME 5) are missing, and US routes such as US 302 are not drawn.
 - The map needs Pillow, which the workflow installs. If Pillow is missing or a map can't be drawn, the email still goes out without it. Set the `MAPS` variable to `off` to stop adding maps.
 
@@ -91,13 +90,17 @@ basemap/towns.json
 basemap/terrain.jpg
 basemap/terrain.json
 basemap/interstates.json
+basemap/borders.json
 tools/build_basemap.py
 tools/build_towns.py
 tools/build_terrain.py
 tools/build_roads.py
-fonts/DejaVuSans.ttf
-fonts/DejaVuSans-Bold.ttf
-fonts/DEJAVU-LICENSE.txt
+tools/build_borders.py
+fonts/Inter-Regular.otf
+fonts/Inter-Medium.otf
+fonts/Inter-SemiBold.otf
+fonts/Inter-Bold.otf
+fonts/INTER-LICENSE.txt
 README.md
 .gitignore
 .github/workflows/scan.yml
@@ -171,6 +174,7 @@ python3 tools/build_basemap.py               # rebuild the zone and county outli
 python3 tools/build_towns.py                 # rebuild the town list (takes about 10 minutes)
 python3 tools/build_terrain.py               # rebuild the terrain image (needs numpy, downloads about 30 MB)
 python3 tools/build_roads.py                 # rebuild the interstates (interstates and state highways; downloads about 50 MB)
+python3 tools/build_borders.py               # rebuild the state and Canada borders (downloads about 25 MB)
 ```
 
 ## Things to know

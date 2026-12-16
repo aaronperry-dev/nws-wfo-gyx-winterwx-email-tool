@@ -25,42 +25,59 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASEMAP_PATH = os.path.join(HERE, "basemap", "gyx_basemap.json")
 API = "https://api.weather.gov"
 
-WIDTH, HEIGHT = 640, 440      # final image size in pixels
+WIDTH = 640                   # final image width in pixels
+HEADER_H = 64                 # title band: product name and times
+FOOTER_H = 24                 # scale bar and site credit
+MAP_H = 392                   # map height between the two bands
+HEIGHT = HEADER_H + MAP_H + FOOTER_H
 SCALE = 2                     # drawn at 2x and shrunk, for smooth edges
 MIN_SPAN_DEG = 1.0            # never zoom in tighter than this many degrees of latitude
 PAD = 0.18                    # padding around the alert area, as a fraction of its size
 
-BACKGROUND = (236, 239, 242)
-LAND = (255, 255, 255)
-COUNTY_LINE = (90, 90, 90, 120)  # see-through, so the terrain shows
-STATE_LINE = (55, 55, 55)
-TEXT = (20, 20, 20)
-ROAD = (70, 78, 96)
-STATE_ROAD = (128, 132, 140)
+# A light, neutral cartographic style: gray shaded relief, soft blue water, thin lines, so the
+# alert color is the strongest thing on the map.
+BACKGROUND = (238, 238, 236)
+LAND = (246, 246, 244)
+PAPER = (250, 250, 248)       # what the relief is lightened toward
+WATER = (199, 217, 232)
+COUNTY_LINE = (140, 140, 140, 120)
+STATE_LINE = (100, 100, 104)
+TEXT = (28, 30, 34)
+HEADER_BG = (27, 34, 45)
+HEADER_TEXT = (244, 246, 248)
+HEADER_MUTED = (150, 160, 175)
+FOOTER_BG = (244, 245, 247)
+FOOTER_TEXT = (105, 110, 120)
+ROAD = (150, 112, 92)         # interstates: muted brown
+STATE_ROAD = (186, 168, 154)  # state highways: lighter and thinner
 STATE_SHIELD_EDGE = (110, 110, 110)
-MAX_STATE_SHIELDS = 8         # most state route shields on one map
+MAX_STATE_SHIELDS = 6         # most state route shields on one map
 SHIELD_BLUE = (45, 100, 196)
 SHIELD_RED = (221, 70, 78)
-SHIELD_SIZE = 24              # shield height in pixels (before scaling)
-STATE_SHIELD_SIZE = 18        # state route shield height in pixels (before scaling)
+SHIELD_SIZE = 17              # shield height in pixels (before scaling)
+STATE_SHIELD_SIZE = 14        # state route shield height in pixels (before scaling)
 HALO = (255, 255, 255)        # thin outline behind place names
-FILL_ALPHA = 165              # alert fill opacity, 0 to 255
+FILL_ALPHA = 115              # alert fill opacity, 0 to 255
 LAND_FALLBACK = (224, 230, 212)
+RELIEF_GRAY = 0.8             # how far the relief is pulled toward gray, 0 to 1
+RELIEF_LIGHTEN = 0.42         # how far the relief is pulled toward PAPER, 0 to 1
 
 TERRAIN_PATH = os.path.join(HERE, "basemap", "terrain.jpg")
 TERRAIN_META = os.path.join(HERE, "basemap", "terrain.json")
 ROADS_PATH = os.path.join(HERE, "basemap", "interstates.json")
+BORDERS_PATH = os.path.join(HERE, "basemap", "borders.json")
 SITE_CREDIT = "aaronperry-dev.github.io"
 
 TOWNS_PATH = os.path.join(HERE, "basemap", "towns.json")
 MAX_TOWN_LABELS = 30          # most town labels on one map
 LABEL_GAP = 3                 # pixels kept clear around each label (before scaling)
-TOWN_TEXT = (55, 55, 55)
+TOWN_TEXT = (60, 64, 72)
 
 _basemap = None
 _towns = None
 _terrain = None
 _roads = None
+_borders = None
 LAST_ERROR = ""             # why the last map was left off, for the log and the test email
 LAST_LABELS: list = []        # boxes of the labels drawn on the last map, for tests
 LAST_TIMES: list = []         # time rows drawn on the last map, for tests
@@ -102,6 +119,19 @@ def _load_roads() -> list:
         except (OSError, ValueError, KeyError):
             _roads = []
     return _roads
+
+
+def _load_borders() -> dict:
+    """State, province and international borders that run across lakes and bays, or {} if the
+    file is missing (the map then falls back to the zone outlines, which stop at the shore)."""
+    global _borders
+    if _borders is None:
+        try:
+            with open(BORDERS_PATH) as fh:
+                _borders = json.load(fh)
+        except (OSError, ValueError):
+            _borders = {}
+    return _borders
 
 
 # points within about 4 km, used to tell the coast from land borders
@@ -241,8 +271,8 @@ def _extent(rings: list, point: tuple[float, float]) -> tuple[float, float, floa
     dlat, dlon = north - south, east - west
     south, north = south - dlat * PAD, north + dlat * PAD
     west, east = west - dlon * PAD, east + dlon * PAD
-    lat_span = max(north - south, (east - west) * cos_lat * HEIGHT / WIDTH, MIN_SPAN_DEG)
-    lon_span = lat_span * WIDTH / HEIGHT / cos_lat
+    lat_span = max(north - south, (east - west) * cos_lat * MAP_H / WIDTH, MIN_SPAN_DEG)
+    lon_span = lat_span * WIDTH / MAP_H / cos_lat
     clat, clon = (south + north) / 2, (west + east) / 2
     return clon - lon_span / 2, clon + lon_span / 2, clat - lat_span / 2, clat + lat_span / 2
 
@@ -250,11 +280,18 @@ def _extent(rings: list, point: tuple[float, float]) -> tuple[float, float, floa
 FONT_DIR = os.path.join(HERE, "fonts")
 
 
-def _font(size: int, bold: bool = True):
-    """DejaVu Sans from the repo's fonts folder, so the map looks the same everywhere."""
+FONT_FILES = {"regular": "Inter-Regular.otf", "medium": "Inter-Medium.otf",
+              "semibold": "Inter-SemiBold.otf", "bold": "Inter-Bold.otf"}
+
+
+def _font(size: int, bold: bool = True, weight: str | None = None):
+    """Inter from the repo's fonts folder, so the map looks the same everywhere."""
     from PIL import ImageFont
-    names = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf") if bold else ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
-    for name in [os.path.join(FONT_DIR, n) for n in names] + list(names) + ["Arial.ttf"]:
+    weight = weight or ("bold" if bold else "regular")
+    names = [FONT_FILES.get(weight, FONT_FILES["regular"]), FONT_FILES["regular"]]
+    paths = [os.path.join(FONT_DIR, n) for n in names] + ["DejaVuSans-Bold.ttf" if weight in ("bold", "semibold")
+                                                          else "DejaVuSans.ttf", "Arial.ttf"]
+    for name in paths:
         try:
             return ImageFont.truetype(name, size)
         except OSError:
@@ -377,6 +414,31 @@ def _hex_rgb(h: str) -> tuple[int, int, int]:
     return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 
 
+def _light_relief(crop, meta):
+    """Turn the colored relief into a quiet gray one: water found by its color and repainted soft
+    blue, land pulled toward gray and lightened so it sits behind the alert."""
+    from PIL import Image, ImageChops, ImageFilter, ImageOps
+    src = tuple(meta.get("water", (176, 214, 238)))
+    diff = ImageChops.difference(crop, Image.new("RGB", crop.size, src))
+    r, g, b = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v < 28 else 0)
+    mask = mask.filter(ImageFilter.MedianFilter(5))
+    gray = ImageOps.grayscale(crop).convert("RGB")
+    land = Image.blend(crop, gray, RELIEF_GRAY)
+    land = Image.blend(land, Image.new("RGB", crop.size, PAPER), RELIEF_LIGHTEN)
+    land.paste(Image.new("RGB", crop.size, WATER), (0, 0), mask)
+    return land
+
+
+def _nice_miles(target: float) -> int:
+    """The largest round distance that fits in the target length."""
+    best = 1
+    for n in (1, 2, 5, 10, 20, 25, 50, 100, 200):
+        if n <= target:
+            best = n
+    return best
+
+
 _pillow_tried = False
 
 
@@ -416,6 +478,52 @@ def ensure_pillow() -> str:
         return f"Pillow was installed but still won't load ({type(exc).__name__}: {exc})"
 
 
+def _dashed(draw, pts, fill, width, dash, gap):
+    """A dashed line along the points, for the sea boundary."""
+    on, left = True, dash
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        seg = math.hypot(x2 - x1, y2 - y1)
+        pos = 0.0
+        while seg > 0 and pos < seg:
+            step = min(left, seg - pos)
+            a = (x1 + (x2 - x1) * pos / seg, y1 + (y2 - y1) * pos / seg)
+            b = (x1 + (x2 - x1) * (pos + step) / seg, y1 + (y2 - y1) * (pos + step) / seg)
+            if on:
+                draw.line([a, b], fill=fill, width=width)
+            pos += step
+            left -= step
+            if left <= 0:
+                on = not on
+                left = dash if on else gap
+
+
+def _old_borders(draw, base, terrain, meta, visible, xy, bw):
+    """Borders from the zone outlines, used only when basemap/borders.json is missing."""
+    for line in base.get("state_borders", base.get("state_lines", [])):
+        if visible(line):
+            draw.line([xy(*p) for p in line], fill=STATE_LINE, width=bw, joint="curve")
+    for line in base.get("outer_edges", []):
+        if not visible(line):
+            continue
+        if terrain is not None and line[0] == line[-1] and _span(line) < 0.15:
+            continue                       # an island: the relief image shows it
+        run = []
+        for a, b in zip(line, line[1:]):
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            wet = terrain is not None and (_on_coast(mx, my) or
+                                           any(_is_water(terrain, meta, mx + dx, my + dy) for dx, dy in NEAR))
+            if wet:
+                if len(run) > 1:
+                    draw.line(run, fill=STATE_LINE, width=bw, joint="curve")
+                run = []
+                continue
+            if not run:
+                run = [xy(*a)]
+            run.append(xy(*b))
+        if len(run) > 1:
+            draw.line(run, fill=STATE_LINE, width=bw, joint="curve")
+
+
 def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float, float],
                      place: str, user_agent: str, allow_network: bool = True,
                      times: list[tuple[str, str]] | None = None) -> bytes | None:
@@ -435,7 +543,8 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
             return None
         base = _load_basemap()
         west, east, south, north = _extent(rings, point)
-        W, H = WIDTH * SCALE, HEIGHT * SCALE
+        S = SCALE
+        W, H = WIDTH * S, MAP_H * S
 
         def xy(lon, lat):
             return ((lon - west) / (east - west) * W, (north - lat) / (north - south) * H)
@@ -445,13 +554,14 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
             ys = [p[1] for p in ring]
             return max(xs) >= west and min(xs) <= east and max(ys) >= south and min(ys) <= north
 
+        # ---- basemap: quiet gray relief with soft blue water
         terrain, meta = _load_terrain()
         if terrain is not None:
-            # shaded relief: crop the basemap to this extent; anything past its edge is plain land
             box = ((west - meta["west"]) / meta["step"], (meta["north"] - north) / meta["step"],
                    (east - meta["west"]) / meta["step"], (meta["north"] - south) / meta["step"])
-            img = terrain.transform((W, H), Image.Transform.EXTENT, box, resample=Image.BICUBIC,
-                                    fillcolor=LAND_FALLBACK)
+            crop = terrain.transform((W, H), Image.Transform.EXTENT, box, resample=Image.BICUBIC,
+                                     fillcolor=LAND_FALLBACK)
+            img = _light_relief(crop, meta)
         else:
             img = Image.new("RGB", (W, H), BACKGROUND)
             d0 = ImageDraw.Draw(img)
@@ -460,40 +570,29 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
                     for ring in area["rings"]:
                         if visible(ring):
                             d0.polygon([xy(*p) for p in ring], fill=LAND)
-        # county lines, see-through
         lines = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         ldraw = ImageDraw.Draw(lines)
         for line in base["county_lines"]:
             if visible(line):
-                ldraw.line([xy(*p) for p in line], fill=COUNTY_LINE, width=1 * SCALE)
+                ldraw.line([xy(*p) for p in line], fill=COUNTY_LINE, width=S)
         img.paste(lines, (0, 0), lines)
         draw = ImageDraw.Draw(img)
-        # state borders always; outer edges (coast, islands, Canada, NY) only away from water, since the
-        # terrain image already shows the coast and an extra line there is clutter
-        for line in base.get("state_borders", base.get("state_lines", [])):
-            if visible(line):
-                draw.line([xy(*p) for p in line], fill=STATE_LINE, width=2 * SCALE, joint="curve")
-        for line in base.get("outer_edges", []):
-            if not visible(line):
-                continue
-            if terrain is not None and line[0] == line[-1] and _span(line) < 0.15:
-                continue                       # an island: the terrain image shows it
-            run = []
-            for a, b in zip(line, line[1:]):
-                mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
-                wet = terrain is not None and (_on_coast(mx, my) or
-                                               any(_is_water(terrain, meta, mx + dx, my + dy) for dx, dy in NEAR))
-                if wet:
-                    if len(run) > 1:
-                        draw.line(run, fill=STATE_LINE, width=2 * SCALE, joint="curve")
-                    run = []
-                    continue
-                if not run:
-                    run = [xy(*a)]
-                run.append(xy(*b))
-            if len(run) > 1:
-                draw.line(run, fill=STATE_LINE, width=2 * SCALE, joint="curve")
-        # state highways (thin, light gray), then interstates on top, each with a white casing
+        bw = int(1.5 * S)
+        borders = _load_borders()
+        if borders.get("state") and borders.get("international"):
+            # borders drawn on top of the water: across lakes, rivers and bays, as on a printed map
+            for line in borders["state"]:
+                if visible(line):
+                    draw.line([xy(*p) for p in line], fill=STATE_LINE, width=bw, joint="curve")
+            for line in borders.get("maritime", []):
+                if visible(line):
+                    _dashed(draw, [xy(*p) for p in line], STATE_LINE, bw, 6 * S, 4 * S)
+            for line in borders["international"]:
+                if visible(line):
+                    draw.line([xy(*p) for p in line], fill=STATE_LINE, width=2 * S, joint="curve")
+        else:
+            _old_borders(draw, base, terrain, meta, visible, xy, bw)
+        # ---- roads: thin muted lines, state highways under interstates
         roads, state_roads = [], []
         for road in _load_roads():
             target = state_roads if road.get("kind", "interstate") == "state" else roads
@@ -501,14 +600,10 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
                 if visible(line):
                     target.append((road["route"], [xy(*p) for p in line]))
         for _, pts in state_roads:
-            draw.line(pts, fill=(255, 255, 255), width=int(2.4 * SCALE), joint="curve")
-        for _, pts in state_roads:
-            draw.line(pts, fill=STATE_ROAD, width=int(1.1 * SCALE), joint="curve")
+            draw.line(pts, fill=STATE_ROAD, width=S, joint="curve")
         for _, pts in roads:
-            draw.line(pts, fill=(255, 255, 255), width=int(3.5 * SCALE), joint="curve")
-        for _, pts in roads:
-            draw.line(pts, fill=ROAD, width=int(1.6 * SCALE), joint="curve")
-        # alert area, shaded in the product color
+            draw.line(pts, fill=ROAD, width=int(1.5 * S), joint="curve")
+        # ---- alert area: see-through product color with a crisp darker edge
         fill = _hex_rgb(color_hex)
         overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
@@ -516,48 +611,21 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
             odraw.polygon([xy(*p) for p in ring], fill=fill + (FILL_ALPHA,))
         img.paste(overlay, (0, 0), overlay)
         draw = ImageDraw.Draw(img)
-        # alert outline: a white halo, then an edge darker than the fill, so it reads on any terrain
-        edge = tuple(int(c * 0.55) for c in fill)
-        ow = (3 if kind == "polygon" else 2.5) * SCALE
+        edge = tuple(int(c * 0.72) for c in fill)
+        ow = int((2 if kind == "polygon" else 1.6) * S)
         for ring in rings:
             pts = [xy(*p) for p in ring]
-            draw.line(pts + [pts[0]], fill=(255, 255, 255), width=int(ow + 2 * SCALE), joint="curve")
-        for ring in rings:
-            pts = [xy(*p) for p in ring]
-            draw.line(pts + [pts[0]], fill=edge, width=int(ow), joint="curve")
-        # legend and credit boxes are reserved before any label is placed
-        lfont = _font(15 * SCALE)
-        sfont = _font(10 * SCALE)
-        tfont = _font(13 * SCALE)
-        town_font = _font(13 * SCALE, bold=False)
-        sw = 16 * SCALE
-        tw = draw.textlength(label, font=lfont)
-        x0, y0 = 10 * SCALE, 10 * SCALE
-        # time rows (issued, starts, ends) sit inside the legend box, under the product name
-        times = [(k, v) for k, v in (times or []) if v]
-        row_h = 17 * SCALE
-        kw = max((draw.textlength(k, font=tfont) for k, _ in times), default=0)
-        vw = max((draw.textlength(v, font=tfont) for _, v in times), default=0)
-        box_w = max(sw + tw + 22 * SCALE, 14 * SCALE + kw + 8 * SCALE + vw)
-        legend_box = (x0, y0, x0 + box_w, y0 + sw + 14 * SCALE + (len(times) * row_h + 4 * SCALE if times else 0))
-        # credit panel, bottom right: data sources, then the site
-        credit_lines = []
-        credit_lines.append((SITE_CREDIT, _font(11 * SCALE), TEXT))
-        cl_h = 13 * SCALE
-        cw = max(draw.textlength(t, font=f) for t, f, _ in credit_lines)
-        credit_box = (W - cw - 12 * SCALE, H - len(credit_lines) * cl_h - 8 * SCALE, W, H)
-        gap = LABEL_GAP * SCALE
-        taken = [_grow(legend_box, gap), _grow(credit_box, gap)]
-        # the marked place always gets its label
+            draw.line(pts + [pts[0]], fill=edge, width=ow, joint="curve")
+        # ---- labels
+        gap = LABEL_GAP * S
+        taken = []
         px, py = xy(point[1], point[0])
-        r = 6 * SCALE
-        font = _font(15 * SCALE)
-        home = place_labels(draw, font, [(place, px, py, r)], list(taken), (W, H), gap) or \
-            [(place, px, py, px + r + 4 * SCALE, py, "lm", draw.textbbox((px + r + 4 * SCALE, py), place, font=font, anchor="lm"))]
+        r = 5 * S
+        home_font = _font(13 * S, weight="semibold")
+        home = place_labels(draw, home_font, [(place, px, py, r)], list(taken), (W, H), gap) or \
+            [(place, px, py, px + r + 4 * S, py, "lm", draw.textbbox((px + r + 4 * S, py), place, font=home_font, anchor="lm"))]
         taken += [_grow(home[0][6], gap), (px - r, py - r, px + r, py + r)]
-        # interstate shields, one per route, near the middle of its visible stretch
-        shields = _place_shields(roads, lambda rt: interstate_shield(rt, SHIELD_SIZE * SCALE), taken, (W, H), gap)
-        # towns, most important first, then nearest the marked place
+        shields = _place_shields(roads, lambda rt: interstate_shield(rt, SHIELD_SIZE * S), taken, (W, H), gap)
         cos_lat = math.cos(math.radians(point[0]))
         towns = []
         for t in _load_towns():
@@ -568,58 +636,86 @@ def render_alert_map(alert: dict, color_hex: str, label: str, point: tuple[float
             dist = math.hypot((t["lat"] - point[0]), (t["lon"] - point[1]) * cos_lat)
             towns.append((t.get("rank", 3), dist, t))
         towns.sort(key=lambda k: (k[0], k[1]))
-        major, minor = [], []
+        groups = {1: [], 2: [], 3: []}
         for rank, _, t in towns:
             tx, ty = xy(t["lon"], t["lat"])
-            (major if rank <= 2 else minor).append((t["name"], tx, ty, 2.5 * SCALE))
-        # the main towns come first, then state route shields, then the smaller towns
-        placed = place_labels(draw, town_font, major, taken, (W, H), gap, limit=MAX_TOWN_LABELS)
-        state_shields = _place_shields(state_roads, lambda rt: state_route_shield(rt, STATE_SHIELD_SIZE * SCALE),
+            groups[min(max(rank, 1), 3)].append((t["name"], tx, ty, 2 * S))
+        city_font = _font(11 * S, weight="medium")
+        town_font = _font(11 * S, weight="regular")
+        # cities first, then towns, then state route shields, then the smaller towns
+        placed = [(p, city_font) for p in place_labels(draw, city_font, groups[1], taken, (W, H), gap, limit=MAX_TOWN_LABELS)]
+        placed += [(p, town_font) for p in place_labels(draw, town_font, groups[2], taken, (W, H), gap,
+                                                         limit=MAX_TOWN_LABELS - len(placed))]
+        state_shields = _place_shields(state_roads, lambda rt: state_route_shield(rt, STATE_SHIELD_SIZE * S),
                                        taken, (W, H), gap, limit=MAX_STATE_SHIELDS)
-        placed += place_labels(draw, town_font, minor, taken, (W, H), gap, limit=MAX_TOWN_LABELS - len(placed))
+        placed += [(p, town_font) for p in place_labels(draw, town_font, groups[3], taken, (W, H), gap,
+                                                         limit=MAX_TOWN_LABELS - len(placed))]
         for route, b, icon in state_shields + shields:
             img.paste(icon, (int(b[0]), int(b[1])), icon)
-        for name, tx, ty, lx, ly, anchor, box in placed:
-            d = 2.5 * SCALE
-            peak = name.startswith("Mt ")
-            if peak:
+        for (name, tx, ty, lx, ly, anchor, box), f in placed:
+            d = 2 * S
+            if name.startswith("Mt "):
                 draw.polygon([(tx, ty - d * 1.6), (tx - d * 1.5, ty + d), (tx + d * 1.5, ty + d)], fill=TOWN_TEXT)
             else:
-                draw.ellipse([tx - d, ty - d, tx + d, ty + d], fill=TOWN_TEXT)
-            draw.text((lx, ly), name, font=town_font, fill=TOWN_TEXT, anchor=anchor,
-                      stroke_width=SCALE, stroke_fill=HALO)
-        # the marked place, drawn last so it sits on top
-        draw.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255), outline=(0, 0, 0), width=2 * SCALE)
-        draw.ellipse([px - r / 2.5, py - r / 2.5, px + r / 2.5, py + r / 2.5], fill=(0, 0, 0))
+                draw.ellipse([tx - d, ty - d, tx + d, ty + d], fill=TOWN_TEXT, outline=HALO, width=max(1, S // 2))
+            draw.text((lx, ly), name, font=f, fill=TOWN_TEXT, anchor=anchor, stroke_width=S, stroke_fill=HALO)
+        # the marked place: a bullseye, drawn last so it sits on top
+        draw.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255), outline=TEXT, width=int(1.8 * S))
+        draw.ellipse([px - r / 2.4, py - r / 2.4, px + r / 2.4, py + r / 2.4], fill=TEXT)
         _, _, _, hx, hy, hanchor, _ = home[0]
-        draw.text((hx, hy), place, font=font, fill=TEXT, anchor=hanchor,
-                  stroke_width=SCALE, stroke_fill=HALO)
+        draw.text((hx, hy), place, font=home_font, fill=TEXT, anchor=hanchor, stroke_width=S, stroke_fill=HALO)
         LAST_LABELS[:] = [(place, home[0][6])] + [(f"I-{r}", b) for r, b, _ in shields] + \
-            [(f"SR-{r}", b) for r, b, _ in state_shields] + [(p[0], p[6]) for p in placed]
-        LAST_RESERVED[:] = [tuple(legend_box), tuple(credit_box)]
-        # legend box
-        draw.rectangle(list(legend_box), fill=(255, 255, 255), outline=(120, 120, 120), width=SCALE)
-        draw.rectangle([x0 + 7 * SCALE, y0 + 7 * SCALE, x0 + 7 * SCALE + sw, y0 + 7 * SCALE + sw], fill=fill, outline=edge, width=SCALE)
-        draw.text((x0 + 14 * SCALE + sw, y0 + 7 * SCALE + sw / 2), label, font=lfont, fill=TEXT, anchor="lm")
-        ty0 = y0 + sw + 14 * SCALE
-        if times:
-            draw.line([x0 + 7 * SCALE, ty0 - 3 * SCALE, legend_box[2] - 7 * SCALE, ty0 - 3 * SCALE],
-                      fill=(200, 200, 200), width=SCALE)
-        for n, (k, v) in enumerate(times):
-            yy = ty0 + n * row_h + row_h / 2
-            draw.text((x0 + 7 * SCALE, yy), k, font=tfont, fill=TOWN_TEXT, anchor="lm")
-            draw.text((x0 + 15 * SCALE + kw, yy), v, font=tfont, fill=TEXT, anchor="lm")
+            [(f"SR-{r}", b) for r, b, _ in state_shields] + [(p[0], p[6]) for p, _ in placed]
+        LAST_RESERVED[:] = []
+
+        # ---- full graphic: header band, map, footer band
+        HH, FH = HEADER_H * S, FOOTER_H * S
+        canvas = Image.new("RGB", (W, HH + H + FH), FOOTER_BG)
+        canvas.paste(img, (0, HH))
+        cd = ImageDraw.Draw(canvas)
+        cd.rectangle([0, 0, W, HH], fill=HEADER_BG)
+        cd.rectangle([0, HH - 4 * S, W, HH], fill=fill)          # product color stripe
+        x0 = 16 * S
+        title_font = _font(19 * S, weight="semibold")
+        cd.text((x0, 11 * S), label, font=title_font, fill=HEADER_TEXT, anchor="la")
+        issuer = (alert.get("sender_name") or "").strip()
+        if issuer:
+            cd.text((W - x0, 11 * S + 19 * S * 0.78), issuer, font=_font(int(10.5 * S), weight="medium"),
+                    fill=HEADER_MUTED, anchor="rs")
+        times = [(k, v) for k, v in (times or []) if v]
         LAST_TIMES[:] = list(times)
-        # credit panel
-        panel = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(panel).rectangle(list(credit_box), fill=(255, 255, 255, 215))
-        img.paste(panel, (0, 0), panel)
-        draw = ImageDraw.Draw(img)
+        if times:
+            for size in (11.5, 11, 10.5, 10, 9.5, 9):
+                kf = _font(int(8.5 * S * size / 11.5), weight="semibold")
+                vf = _font(int(size * S), weight="medium")
+                widths = [cd.textlength(k.upper(), font=kf) + 5 * S + cd.textlength(v, font=vf) for k, v in times]
+                if sum(widths) + 18 * S * (len(times) - 1) <= W - 2 * x0:
+                    break
+            tx = x0
+            ty = 43 * S
+            for (k, v), w in zip(times, widths):
+                cd.text((tx, ty), k.upper(), font=kf, fill=HEADER_MUTED, anchor="ls")
+                kw = cd.textlength(k.upper(), font=kf) + 5 * S
+                cd.text((tx + kw, ty), v, font=vf, fill=HEADER_TEXT, anchor="ls")
+                tx += w + 18 * S
+        # footer: scale bar on the left, site credit on the right
+        fy = HH + H
+        cd.line([0, fy, W, fy], fill=(214, 216, 220), width=S)
+        mid_lat = (south + north) / 2
+        miles_per_px = (east - west) * 69.17 * math.cos(math.radians(mid_lat)) / W
+        miles = _nice_miles(110 * S * miles_per_px)
+        bar = miles / miles_per_px
+        bx, by = 16 * S, fy + FH / 2
+        sfont = _font(int(9.5 * S), weight="medium")
+        cd.rectangle([bx, by - 2 * S, bx + bar / 2, by + 2 * S], fill=(60, 64, 72))
+        cd.rectangle([bx + bar / 2, by - 2 * S, bx + bar, by + 2 * S], fill=(255, 255, 255), outline=(60, 64, 72), width=S // 2 or 1)
+        cd.rectangle([bx, by - 2 * S, bx + bar, by + 2 * S], outline=(60, 64, 72), width=S // 2 or 1)
+        cd.text((bx + bar + 6 * S, by), f"{miles} mi", font=sfont, fill=FOOTER_TEXT, anchor="lm")
+        credit_lines = [(SITE_CREDIT, _font(int(10 * S), weight="regular"), FOOTER_TEXT)]
         LAST_CREDIT[:] = [t for t, _, _ in credit_lines]
-        for n, (t, f, c) in enumerate(credit_lines):
-            draw.text((W - 6 * SCALE, credit_box[1] + 5 * SCALE + n * cl_h), t, font=f, fill=c, anchor="ra")
-        draw.rectangle([0, 0, W - 1, H - 1], outline=(150, 150, 150), width=SCALE)
-        out = img.resize((WIDTH, HEIGHT), Image.LANCZOS)
+        cd.text((W - 14 * S, by), SITE_CREDIT, font=credit_lines[0][1], fill=FOOTER_TEXT, anchor="rm")
+        cd.rectangle([0, 0, W - 1, canvas.height - 1], outline=(190, 192, 196), width=S)
+        out = canvas.resize((WIDTH, HEIGHT), Image.LANCZOS)
         buf = BytesIO()
         out.save(buf, format="PNG", optimize=True)
         return buf.getvalue()

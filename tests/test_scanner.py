@@ -232,7 +232,7 @@ class MapTests(unittest.TestCase):
         self.assertTrue(png.startswith(b"\x89PNG"))
         from PIL import Image
         from io import BytesIO
-        self.assertEqual(Image.open(BytesIO(png)).size, (640, 440))
+        self.assertEqual(Image.open(BytesIO(png)).size, (640, 480))
         _, _, body = scanner.build_email([a], maps={a["id"]: cid})
         self.assertIn(f'src="cid:{cid}"', body)
 
@@ -292,6 +292,19 @@ class MapTests(unittest.TestCase):
         icon = alert_map.state_route_shield("113", 36)
         self.assertEqual(icon.mode, "RGBA")
         self.assertGreater(icon.width, icon.height)
+
+    def test_borders_run_across_lakes_and_water(self):
+        import alert_map
+        borders = alert_map._load_borders()
+        self.assertTrue(borders.get("state"))
+        self.assertTrue(borders.get("international"))
+        terrain, meta = alert_map._load_terrain()
+        wet = 0
+        for line in borders["state"]:
+            for a, b in zip(line, line[1:]):
+                if alert_map._is_water(terrain, meta, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2):
+                    wet += 1
+        self.assertGreater(wet, 0)      # e.g. New York - Vermont down Lake Champlain
 
     def test_map_shows_issued_start_and_end_times(self):
         import alert_map
